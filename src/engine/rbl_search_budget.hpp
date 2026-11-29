@@ -45,6 +45,29 @@ inline std::ostream& operator<<(std::ostream& os, RepairOutcomeType o) {
     return os << toString(o);
 }
 
+enum class StopReason {
+    NONE,
+    CLOCK_SLICE,
+    EXPANSION_CAP,
+    GLOBAL_DEADLINE,
+    MAX_AGENTS
+};
+
+inline const char* toString(StopReason r) {
+    switch (r) {
+        case StopReason::NONE: return "NONE";
+        case StopReason::CLOCK_SLICE: return "CLOCK_SLICE";
+        case StopReason::EXPANSION_CAP: return "EXPANSION_CAP";
+        case StopReason::GLOBAL_DEADLINE: return "GLOBAL_DEADLINE";
+        case StopReason::MAX_AGENTS: return "MAX_AGENTS";
+        default: return "UNKNOWN";
+    }
+}
+
+inline std::ostream& operator<<(std::ostream& os, StopReason r) {
+    return os << toString(r);
+}
+
 struct InterruptionRecord {
     int neighborhood_size = 0;
     int completed_prefix_len = 0; // r_done
@@ -52,10 +75,12 @@ struct InterruptionRecord {
     uint64_t current_agent_expansions = 0;
     double current_agent_time_s = 0.0;
     bool has_reusable_prefix = false; // true if r_done > 0
+    StopReason stop_reason = StopReason::NONE;
 };
 
 struct RepairOutcome {
     RepairOutcomeType type = RepairOutcomeType::FAILED_NO_PATH;
+    StopReason stop_reason = StopReason::NONE;
     int neighborhood_size = 0;
     int64_t old_cost = 0;
     int64_t new_cost = 0;
@@ -86,6 +111,7 @@ public:
     bool has_global_deadline = false;
     bool interrupted = false;
     bool deadline_exceeded = false;
+    StopReason stop_reason = StopReason::NONE;
     double partial_acceptance_reserve_s = 0.0002; // 200 us reserve before starting online partial acceptance
     int64_t max_flow_steps = -1;                  // -1 means no step limit on flow solver
     int64_t current_flow_steps = 0;
@@ -164,11 +190,13 @@ public:
         if (max_flow_steps >= 0 && current_flow_steps > max_flow_steps) {
             interrupted = true;
             deadline_exceeded = true;
+            stop_reason = StopReason::GLOBAL_DEADLINE;
             return false;
         }
         if (isGlobalBudgetExhausted(0.0)) {
             interrupted = true;
             deadline_exceeded = true;
+            stop_reason = StopReason::GLOBAL_DEADLINE;
             return false;
         }
         return true;
@@ -183,6 +211,7 @@ public:
         current_expansions = 0;
         interrupted = false;
         deadline_exceeded = false;
+        stop_reason = StopReason::NONE;
         start_time = std::chrono::steady_clock::now();
     }
 
@@ -192,6 +221,7 @@ public:
         current_expansions++;
         if (current_expansions > max_expansions) {
             interrupted = true;
+            stop_reason = StopReason::EXPANSION_CAP;
             return false;
         }
 
@@ -200,6 +230,7 @@ public:
             if (isGlobalDeadlineExceeded()) {
                 interrupted = true;
                 deadline_exceeded = true;
+                stop_reason = StopReason::GLOBAL_DEADLINE;
                 return false;
             }
             if (max_time_seconds < 1e8) {
@@ -207,6 +238,7 @@ public:
                 double elapsed = std::chrono::duration<double>(now - start_time).count();
                 if (elapsed >= max_time_seconds) {
                     interrupted = true;
+                    stop_reason = StopReason::CLOCK_SLICE;
                     return false;
                 }
             }
@@ -218,15 +250,18 @@ public:
     inline bool checkAgentBoundary(int completed_agents = -1) {
         if (max_agents >= 0 && completed_agents >= 0 && completed_agents >= max_agents) {
             interrupted = true;
+            stop_reason = StopReason::MAX_AGENTS;
             return false;
         }
         if (current_expansions >= max_expansions) {
             interrupted = true;
+            stop_reason = StopReason::EXPANSION_CAP;
             return false;
         }
         if (isGlobalDeadlineExceeded()) {
             interrupted = true;
             deadline_exceeded = true;
+            stop_reason = StopReason::GLOBAL_DEADLINE;
             return false;
         }
         if (max_time_seconds < 1e8) {
@@ -234,6 +269,7 @@ public:
             double elapsed = std::chrono::duration<double>(now - start_time).count();
             if (elapsed >= max_time_seconds) {
                 interrupted = true;
+                stop_reason = StopReason::CLOCK_SLICE;
                 return false;
             }
         }

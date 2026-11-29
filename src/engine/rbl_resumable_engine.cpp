@@ -184,6 +184,12 @@ void ResumableRepairEngine::resetStats() {
     total_non_improving_repairs = 0;
     total_failed_repairs = 0;
     total_interrupted_slices = 0;
+    total_stopped_clock_slice = 0;
+    total_stopped_expansion_cap = 0;
+    total_stopped_global_deadline = 0;
+    total_stopped_max_agents = 0;
+    total_checkpoints_saved = 0;
+    total_checkpoints_updated = 0;
     total_expansions = 0;
     total_repeated_expansions = 0;
     total_partial_acceptance_attempts = 0;
@@ -390,6 +396,8 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
     // Check global deadline before starting
     if (budget.deadline_exceeded || budget.isGlobalDeadlineExceeded() || budget.getElapsedSeconds() >= budget.max_time_seconds) {
         outcome.type = RepairOutcomeType::STOPPED_DEADLINE;
+        outcome.stop_reason = StopReason::GLOBAL_DEADLINE;
+        total_stopped_global_deadline++;
         return outcome;
     }
 
@@ -483,11 +491,21 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
 
     // Check if interrupted by slice cutoff
     if (budget.interrupted || r_done < (int)priority_order.size()) {
+        StopReason sr = budget.stop_reason;
+        if (budget.isGlobalDeadlineExceeded()) {
+            sr = StopReason::GLOBAL_DEADLINE;
+        }
         outcome.type = RepairOutcomeType::INTERRUPTED_SLICE;
+        outcome.stop_reason = sr;
+        outcome.interruption.stop_reason = sr;
         outcome.interruption.neighborhood_size = (int)priority_order.size();
         outcome.interruption.completed_prefix_len = r_done;
         outcome.interruption.unfinished_agent_id = (r_done < (int)priority_order.size()) ? priority_order[r_done] : -1;
         outcome.interruption.has_reusable_prefix = (r_done > 0);
+        if (sr == StopReason::CLOCK_SLICE) total_stopped_clock_slice++;
+        else if (sr == StopReason::EXPANSION_CAP) total_stopped_expansion_cap++;
+        else if (sr == StopReason::GLOBAL_DEADLINE) total_stopped_global_deadline++;
+        else if (sr == StopReason::MAX_AGENTS) total_stopped_max_agents++;
 
         // Macro-prefix contract:
         // Assemble checkpoint C_i
@@ -564,7 +582,9 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
         }
 
         // Save into bounded checkpoint store (K in {0, 1, 2})
-        checkpoint_store.saveCheckpoint(cp);
+        if (checkpoint_store.saveCheckpoint(cp) >= 0) {
+            total_checkpoints_saved++;
+        }
         total_interrupted_slices++;
         return outcome;
     }
@@ -707,6 +727,8 @@ RepairOutcome ResumableRepairEngine::resumeCheckpoint(int slot_idx, SearchBudget
     // Check global deadline before resuming
     if (budget.deadline_exceeded || budget.isGlobalDeadlineExceeded() || budget.getElapsedSeconds() >= budget.max_time_seconds) {
         outcome.type = RepairOutcomeType::STOPPED_DEADLINE;
+        outcome.stop_reason = StopReason::GLOBAL_DEADLINE;
+        total_stopped_global_deadline++;
         return outcome;
     }
 
@@ -840,11 +862,21 @@ RepairOutcome ResumableRepairEngine::resumeCheckpoint(int slot_idx, SearchBudget
     outcome.total_expansions = budget.current_expansions;
 
     if (budget.interrupted || r_done < (int)priority_order.size()) {
+        StopReason sr = budget.stop_reason;
+        if (budget.isGlobalDeadlineExceeded()) {
+            sr = StopReason::GLOBAL_DEADLINE;
+        }
         outcome.type = RepairOutcomeType::INTERRUPTED_SLICE;
+        outcome.stop_reason = sr;
+        outcome.interruption.stop_reason = sr;
         outcome.interruption.neighborhood_size = (int)priority_order.size();
         outcome.interruption.completed_prefix_len = r_done;
         outcome.interruption.unfinished_agent_id = (r_done < (int)priority_order.size()) ? priority_order[r_done] : -1;
         outcome.interruption.has_reusable_prefix = (r_done > 0);
+        if (sr == StopReason::CLOCK_SLICE) total_stopped_clock_slice++;
+        else if (sr == StopReason::EXPANSION_CAP) total_stopped_expansion_cap++;
+        else if (sr == StopReason::GLOBAL_DEADLINE) total_stopped_global_deadline++;
+        else if (sr == StopReason::MAX_AGENTS) total_stopped_max_agents++;
 
         // Update checkpoint
         if (r_done == cp->r_done) {
@@ -907,6 +939,7 @@ RepairOutcome ResumableRepairEngine::resumeCheckpoint(int slot_idx, SearchBudget
         static_assert(std::is_nothrow_swappable<MacroPrefixCheckpoint>::value,
                       "Checkpoint publication must not throw");
         std::swap(*stored_checkpoint, staged_checkpoint);
+        total_checkpoints_updated++;
         total_interrupted_slices++;
         return outcome;
     }

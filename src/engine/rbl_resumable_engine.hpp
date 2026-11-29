@@ -132,6 +132,12 @@ public:
     int getNonImprovingRepairs() const { return total_non_improving_repairs; }
     int getFailedRepairs() const { return total_failed_repairs; }
     int getInterruptedSlices() const { return total_interrupted_slices; }
+    int getStoppedClockSlice() const { return total_stopped_clock_slice; }
+    int getStoppedExpansionCap() const { return total_stopped_expansion_cap; }
+    int getStoppedGlobalDeadline() const { return total_stopped_global_deadline; }
+    int getStoppedMaxAgents() const { return total_stopped_max_agents; }
+    int getCheckpointsSaved() const { return total_checkpoints_saved; }
+    int getCheckpointsUpdated() const { return total_checkpoints_updated; }
     uint64_t getTotalExpansions() const { return total_expansions; }
     uint64_t getRepeatedExpansions() const { return total_repeated_expansions; }
 
@@ -276,6 +282,12 @@ private:
     int total_non_improving_repairs = 0;
     int total_failed_repairs = 0;
     int total_interrupted_slices = 0;
+    int total_stopped_clock_slice = 0;
+    int total_stopped_expansion_cap = 0;
+    int total_stopped_global_deadline = 0;
+    int total_stopped_max_agents = 0;
+    int total_checkpoints_saved = 0;
+    int total_checkpoints_updated = 0;
     uint64_t total_expansions = 0;
     uint64_t total_repeated_expansions = 0;
 

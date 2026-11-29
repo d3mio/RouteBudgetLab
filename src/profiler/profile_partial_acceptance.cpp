@@ -225,6 +225,9 @@ int main(int argc, char* argv[]) {
     std::string output_file;
     std::string policy_str = "RESUMPTION_NO_PA";
     std::string mode_str = "online";
+    std::string slice_mode = "combined";
+    bool clock_only_slice = false;
+    uint64_t explicit_expansion_cap = 0;
     std::string load_init_path;
     std::string dump_init_path;
     std::string dump_final_path;
@@ -244,6 +247,12 @@ int main(int argc, char* argv[]) {
         ("agents,a", po::value<int>(&num_agents)->default_value(50), "Number of agents")
         ("budget,b", po::value<double>(&time_budget_s)->default_value(5.0), "Total planning budget (seconds)")
         ("slice", po::value<double>(&slice_budget_s)->default_value(0.005), "Repair slice budget (seconds)")
+        ("slice-mode", po::value<std::string>(&slice_mode)->default_value("combined"),
+         "Slice enforcement mode: combined (clock + expansion cap, default) | timer (clock-only slice) | expansion (expansion-cap only)")
+        ("clock-only-slice", po::bool_switch(&clock_only_slice)->default_value(false),
+         "Shorthand alias for --slice-mode timer (disables per-slice expansion cap while keeping global deadline active)")
+        ("expansion-cap", po::value<uint64_t>(&explicit_expansion_cap)->default_value(0),
+         "Explicit per-slice node expansion cap for combined/expansion modes (0 = default max(50, floor(slice*100000)))")
         ("neighborhood-size,k", po::value<int>(&neighborhood_size)->default_value(8), "Neighborhood size k")
         ("seed", po::value<int>(&rng_seed)->default_value(0), "Random seed")
         ("policy,p", po::value<std::string>(&policy_str)->default_value("RESUMPTION_NO_PA"),
@@ -272,12 +281,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (clock_only_slice) {
+        slice_mode = "timer";
+    }
+    const std::set<std::string> known_slice_modes = {"combined", "timer", "expansion"};
     const std::set<std::string> known_policies = {"RESUMPTION_NO_PA", "PA_EVERY_INTERRUPTION_FILTERED",
         "PA_EVICTION_ONLY", "PA_TERMINAL_ONLY", "PA_EVICTION_AND_TERMINAL",
         "GATED_BLOCKER_CLOSURE",
         "DISCARD_NO_PA", "EXACT_PARTIAL_ACCEPTANCE", "GREEDY_PARTIAL_ACCEPTANCE",
         "UNINTERRUPTED_REPAIR"};
-    if (!known_policies.count(policy_str) || time_budget_s <= 0 || slice_budget_s <= 0 ||
+    if (!known_policies.count(policy_str) || !known_slice_modes.count(slice_mode) ||
+        time_budget_s <= 0 || slice_budget_s <= 0 ||
         terminal_reserve_s < 0 || neighborhood_size <= 0 || num_agents <= 0) {
         std::cerr << "Invalid policy or planning parameter" << std::endl; return 2;
     }
@@ -379,14 +393,25 @@ int main(int argc, char* argv[]) {
 
         double effective_slice_s;
         uint64_t expansion_cap;
+        const uint64_t resolved_cap = (explicit_expansion_cap > 0)
+            ? explicit_expansion_cap
+            : std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
         if (is_uninterrupted) {
             // Uninterrupted repair runs for the entire remaining global budget without artificial slice cutoffs
             effective_slice_s = std::max(0.0001, b_k_exec - effective_cutoff_reserve_s);
             expansion_cap = UINT64_MAX;
-        } else {
+        } else if (slice_mode == "timer") {
+            // Clock-only slice: wall-clock slice cutoff with no artificial expansion cap; global deadline stays active
             effective_slice_s = std::min(slice_budget_s, std::max(0.0001, b_k_exec - effective_cutoff_reserve_s));
-            // Standard RouteBudget Lab slice expansion cap rule (100,000 expansions/sec)
-            expansion_cap = std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
+            expansion_cap = UINT64_MAX;
+        } else if (slice_mode == "expansion") {
+            // Expansion-only slice: per-slice expansion cap with no per-slice wall-clock cutoff; global deadline stays active
+            effective_slice_s = 1e9;
+            expansion_cap = resolved_cap;
+        } else {
+            // Combined mode (default): both wall-clock slice and expansion cap active
+            effective_slice_s = std::min(slice_budget_s, std::max(0.0001, b_k_exec - effective_cutoff_reserve_s));
+            expansion_cap = resolved_cap;
         }
         SearchBudget slice_budget(expansion_cap, effective_slice_s);
         slice_budget.setGlobalDeadline(global_deadline);
@@ -490,6 +515,15 @@ int main(int argc, char* argv[]) {
         out << "  \"num_agents\": " << num_agents << ",\n";
         out << "  \"time_budget_s\": " << time_budget_s << ",\n";
         out << "  \"slice_budget_s\": " << slice_budget_s << ",\n";
+        out << "  \"slice_mode\": \"" << (is_uninterrupted ? "uninterrupted" : slice_mode) << "\",\n";
+        if (is_uninterrupted || slice_mode == "timer") {
+            out << "  \"configured_expansion_cap\": null,\n";
+        } else {
+            const uint64_t cfg_cap = (explicit_expansion_cap > 0)
+                ? explicit_expansion_cap
+                : std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
+            out << "  \"configured_expansion_cap\": " << cfg_cap << ",\n";
+        }
         out << "  \"neighborhood_size\": " << neighborhood_size << ",\n";
         out << "  \"seed\": " << rng_seed << ",\n";
         out << "  \"total_repair_attempts\": " << total_iterations << ",\n";
@@ -684,7 +718,7 @@ int main(int argc, char* argv[]) {
     LatencyStats tot_pa_stats = computeLatencyStats(tot_pa_times);
 
     std::cout << "--------------------------------------------------------" << std::endl;
-    std::cout << "Policy:                " << policy_str << std::endl;
+    std::cout << "Policy:                " << policy_str << " (slice_mode=" << slice_mode << ")" << std::endl;
     std::cout << "Initial Cost:          " << initial_cost << std::endl;
     std::cout << "Cost at Deadline:      " << cost_at_deadline << " (Reduction: " << cost_reduction_at_deadline << ")" << std::endl;
     std::cout << "Final Cost:            " << final_cost << " (Reduction: " << cost_reduction_final << ")" << std::endl;
@@ -693,7 +727,12 @@ int main(int argc, char* argv[]) {
     std::cout << "Total Repair Attempts: " << total_iterations << " (Fresh: " << fresh_actions_count
               << ", Resumed: " << resumed_actions_count << ")" << std::endl;
     std::cout << "Interruptions:         " << engine.getTotalInterruptionsObserved()
-              << " (With Completed Paths: " << engine.getInterruptionsWithCompletedPrefix() << ")" << std::endl;
+              << " (With Completed Paths: " << engine.getInterruptionsWithCompletedPrefix()
+              << ", Clock=" << engine.getStoppedClockSlice()
+              << ", ExpCap=" << engine.getStoppedExpansionCap()
+              << ", Deadline=" << engine.getStoppedGlobalDeadline() << ")" << std::endl;
+    std::cout << "Checkpoints Saved/Upd: " << engine.getCheckpointsSaved()
+              << " / " << engine.getCheckpointsUpdated() << std::endl;
     std::cout << "Accepted Repairs:      " << engine.getAcceptedRepairs() << std::endl;
     std::cout << "PA Attempts:           " << engine.getPartialAcceptanceAttempts() << std::endl;
     std::cout << "PA Positive Opps:      " << engine.getPartialAcceptancePositiveOpportunities() << std::endl;
@@ -717,6 +756,15 @@ int main(int argc, char* argv[]) {
         out << "  \"num_agents\": " << num_agents << ",\n";
         out << "  \"time_budget_s\": " << time_budget_s << ",\n";
         out << "  \"slice_budget_s\": " << slice_budget_s << ",\n";
+        out << "  \"slice_mode\": \"" << (is_uninterrupted ? "uninterrupted" : slice_mode) << "\",\n";
+        if (is_uninterrupted || slice_mode == "timer") {
+            out << "  \"configured_expansion_cap\": null,\n";
+        } else {
+            const uint64_t cfg_cap = (explicit_expansion_cap > 0)
+                ? explicit_expansion_cap
+                : std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
+            out << "  \"configured_expansion_cap\": " << cfg_cap << ",\n";
+        }
         out << "  \"neighborhood_size\": " << neighborhood_size << ",\n";
         out << "  \"seed\": " << rng_seed << ",\n";
         out << "  \"initial_plan_source\": \"" << init_plan_source << "\",\n";
@@ -740,6 +788,12 @@ int main(int argc, char* argv[]) {
         out << "  \"total_interrupted_repairs\": " << engine.getTotalInterruptionsObserved() << ",\n";
         out << "  \"interruptions_with_complete_paths\": " << engine.getInterruptionsWithCompletedPrefix() << ",\n";
         out << "  \"suspended_interrupted_slices\": " << engine.getInterruptedSlices() << ",\n";
+        out << "  \"checkpoints_saved\": " << engine.getCheckpointsSaved() << ",\n";
+        out << "  \"checkpoints_updated\": " << engine.getCheckpointsUpdated() << ",\n";
+        out << "  \"stopped_clock_slice\": " << engine.getStoppedClockSlice() << ",\n";
+        out << "  \"stopped_expansion_cap\": " << engine.getStoppedExpansionCap() << ",\n";
+        out << "  \"stopped_global_deadline\": " << engine.getStoppedGlobalDeadline() << ",\n";
+        out << "  \"stopped_max_agents\": " << engine.getStoppedMaxAgents() << ",\n";
         out << "  \"stagnant_checkpoints_evicted\": " << stagnant_evictions << ",\n";
         out << "  \"incompatible_checkpoints_discarded\": " << incompatible_evictions << ",\n";
         out << "  \"total_expansions\": " << engine.getTotalExpansions() << ",\n";
