@@ -186,10 +186,12 @@ void ResumableRepairEngine::resetStats() {
     total_interrupted_slices = 0;
     total_stopped_clock_slice = 0;
     total_stopped_expansion_cap = 0;
+    total_stopped_both_limits = 0;
     total_stopped_global_deadline = 0;
     total_stopped_max_agents = 0;
     total_checkpoints_saved = 0;
     total_checkpoints_updated = 0;
+    interruption_events.clear();
     total_expansions = 0;
     total_repeated_expansions = 0;
     total_partial_acceptance_attempts = 0;
@@ -502,8 +504,12 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
         outcome.interruption.completed_prefix_len = r_done;
         outcome.interruption.unfinished_agent_id = (r_done < (int)priority_order.size()) ? priority_order[r_done] : -1;
         outcome.interruption.has_reusable_prefix = (r_done > 0);
-        if (sr == StopReason::CLOCK_SLICE) total_stopped_clock_slice++;
-        else if (sr == StopReason::EXPANSION_CAP) total_stopped_expansion_cap++;
+        outcome.interruption.useful_progress = (r_done > 0);
+        outcome.interruption.deterministic_repeat_risk =
+            (r_done == 0 && (sr == StopReason::EXPANSION_LIMIT || sr == StopReason::BOTH_LIMITS_REACHED));
+        if (sr == StopReason::WALL_CLOCK_LIMIT) total_stopped_clock_slice++;
+        else if (sr == StopReason::EXPANSION_LIMIT) total_stopped_expansion_cap++;
+        else if (sr == StopReason::BOTH_LIMITS_REACHED) total_stopped_both_limits++;
         else if (sr == StopReason::GLOBAL_DEADLINE) total_stopped_global_deadline++;
         else if (sr == StopReason::MAX_AGENTS) total_stopped_max_agents++;
 
@@ -525,9 +531,21 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
         cp.base_rng_seed = rng_seed;
         cp.rng_seed_at_unfinished_agent = rng_seed + r_done * 10007;
         cp.accumulated_active_time_s = outcome.duration_s;
+        cp.accumulated_expansions = budget.current_expansions;
+        cp.last_stop_reason = sr;
+        cp.last_failed_agent_id = outcome.interruption.unfinished_agent_id;
+        cp.last_failed_r_done = r_done;
+        cp.last_failed_incumbent_version = incumbent_version;
+        cp.last_failed_expansion_cap = budget.max_expansions;
+        cp.last_failed_slice_s = budget.max_time_seconds;
+        cp.progressed_last_slice = (r_done > 0);
+        cp.repeated_unchanged_failures = (r_done == 0) ? 1 : 0;
+        cp.total_stagnant_attempts = (r_done == 0) ? 1 : 0;
+        cp.time_spent_without_progress_s = (r_done == 0) ? outcome.duration_s : 0.0;
         outcome.repeated_expansions = outcome.interruption.current_agent_expansions;
         cp.repeated_expansions = outcome.interruption.current_agent_expansions;
         total_repeated_expansions += outcome.repeated_expansions;
+        outcome.interruption.checkpoint_id = cp.checkpoint_id;
 
         // Rollback candidate paths from path_table so incumbent is untouched
         rollback();
@@ -582,8 +600,33 @@ RepairOutcome ResumableRepairEngine::attemptFreshRepair(const std::vector<int>& 
         }
 
         // Save into bounded checkpoint store (K in {0, 1, 2})
-        if (checkpoint_store.saveCheckpoint(cp) >= 0) {
-            total_checkpoints_saved++;
+        int saved_slot = -1;
+        if (!(skip_empty_prefix_save && r_done == 0)) {
+            saved_slot = checkpoint_store.saveCheckpoint(cp);
+            if (saved_slot >= 0) {
+                total_checkpoints_saved++;
+            }
+        }
+        outcome.interruption.saved_slot = saved_slot;
+        if (enable_event_trace) {
+            InterruptionEvent ev;
+            ev.repair_id = cur_attempt_id;
+            ev.checkpoint_id = cp.checkpoint_id;
+            ev.unfinished_agent_id = outcome.interruption.unfinished_agent_id;
+            ev.neighborhood_size = (int)priority_order.size();
+            ev.completed_agents = r_done;
+            ev.remaining_agents = std::max(0, (int)priority_order.size() - r_done);
+            ev.expansions_performed = budget.current_expansions;
+            ev.slice_duration_s = outcome.duration_s;
+            ev.remaining_global_budget_s = budget.getRemainingGlobalSeconds();
+            ev.stop_reason = sr;
+            ev.consecutive_unchanged_failures = cp.repeated_unchanged_failures;
+            ev.useful_progress = outcome.interruption.useful_progress;
+            ev.checkpoint_retained = (saved_slot >= 0);
+            ev.is_resumed_attempt = false;
+            ev.deterministic_repeat_risk = outcome.interruption.deterministic_repeat_risk;
+            ev.incumbent_version = incumbent_version;
+            interruption_events.push_back(ev);
         }
         total_interrupted_slices++;
         return outcome;
@@ -866,29 +909,64 @@ RepairOutcome ResumableRepairEngine::resumeCheckpoint(int slot_idx, SearchBudget
         if (budget.isGlobalDeadlineExceeded()) {
             sr = StopReason::GLOBAL_DEADLINE;
         }
+        const int prev_r_done = cp->r_done;
+        const bool progressed = (r_done > prev_r_done);
+        const int cur_unfinished = (r_done < (int)priority_order.size()) ? priority_order[r_done] : -1;
+
         outcome.type = RepairOutcomeType::INTERRUPTED_SLICE;
         outcome.stop_reason = sr;
         outcome.interruption.stop_reason = sr;
         outcome.interruption.neighborhood_size = (int)priority_order.size();
         outcome.interruption.completed_prefix_len = r_done;
-        outcome.interruption.unfinished_agent_id = (r_done < (int)priority_order.size()) ? priority_order[r_done] : -1;
+        outcome.interruption.unfinished_agent_id = cur_unfinished;
         outcome.interruption.has_reusable_prefix = (r_done > 0);
-        if (sr == StopReason::CLOCK_SLICE) total_stopped_clock_slice++;
-        else if (sr == StopReason::EXPANSION_CAP) total_stopped_expansion_cap++;
+        outcome.interruption.useful_progress = progressed;
+        outcome.interruption.checkpoint_id = cp->checkpoint_id;
+        outcome.interruption.saved_slot = slot_idx;
+        outcome.interruption.deterministic_repeat_risk =
+            (!progressed && (sr == StopReason::EXPANSION_LIMIT || sr == StopReason::BOTH_LIMITS_REACHED));
+        if (sr == StopReason::WALL_CLOCK_LIMIT) total_stopped_clock_slice++;
+        else if (sr == StopReason::EXPANSION_LIMIT) total_stopped_expansion_cap++;
+        else if (sr == StopReason::BOTH_LIMITS_REACHED) total_stopped_both_limits++;
         else if (sr == StopReason::GLOBAL_DEADLINE) total_stopped_global_deadline++;
         else if (sr == StopReason::MAX_AGENTS) total_stopped_max_agents++;
 
-        // Update checkpoint
-        if (r_done == cp->r_done) {
+        // Update checkpoint & IAR failure tracking
+        cp->total_resume_attempts++;
+        cp->progressed_last_slice = progressed;
+        cp->is_deferred = false;
+        if (!progressed) {
             cp->consecutive_stagnant_attempts++;
+            cp->total_stagnant_attempts++;
+            cp->time_spent_without_progress_s += outcome.duration_s;
+            if (cp->last_failed_agent_id == cur_unfinished &&
+                cp->last_failed_r_done == r_done &&
+                cp->last_failed_incumbent_version == incumbent_version) {
+                cp->repeated_unchanged_failures++;
+            } else {
+                cp->repeated_unchanged_failures = 1;
+            }
         } else {
             cp->consecutive_stagnant_attempts = 0;
+            cp->repeated_unchanged_failures = 0;
+            cp->time_spent_without_progress_s = 0.0;
         }
         cp->r_done = r_done;
         cp->prefix_paths = prefix_paths;
         cp->prefix_accumulated_cost = computeCost(prefix_paths);
+        // After Stage 2 compatibility validation, all r_done prefix paths are compatible with current incumbent.
+        cp->incumbent_version = incumbent_version;
+        cp->incumbent_sum_of_costs = incumbent_sum_of_costs;
+        cp->agent_versions_at_save = agent_trajectory_versions;
+        cp->last_stop_reason = sr;
+        cp->last_failed_agent_id = cur_unfinished;
+        cp->last_failed_r_done = r_done;
+        cp->last_failed_incumbent_version = incumbent_version;
+        cp->last_failed_expansion_cap = budget.max_expansions;
+        cp->last_failed_slice_s = budget.max_time_seconds;
         cp->rng_seed_at_unfinished_agent = agent_seed;
         cp->accumulated_active_time_s += outcome.duration_s;
+        cp->accumulated_expansions += budget.current_expansions;
         outcome.repeated_expansions = outcome.interruption.current_agent_expansions;
         cp->repeated_expansions += outcome.interruption.current_agent_expansions;
         total_repeated_expansions += outcome.repeated_expansions;
@@ -939,6 +1017,26 @@ RepairOutcome ResumableRepairEngine::resumeCheckpoint(int slot_idx, SearchBudget
         static_assert(std::is_nothrow_swappable<MacroPrefixCheckpoint>::value,
                       "Checkpoint publication must not throw");
         std::swap(*stored_checkpoint, staged_checkpoint);
+        if (enable_event_trace) {
+            InterruptionEvent ev;
+            ev.repair_id = cur_attempt_id;
+            ev.checkpoint_id = stored_checkpoint->checkpoint_id;
+            ev.unfinished_agent_id = outcome.interruption.unfinished_agent_id;
+            ev.neighborhood_size = (int)priority_order.size();
+            ev.completed_agents = r_done;
+            ev.remaining_agents = std::max(0, (int)priority_order.size() - r_done);
+            ev.expansions_performed = budget.current_expansions;
+            ev.slice_duration_s = outcome.duration_s;
+            ev.remaining_global_budget_s = budget.getRemainingGlobalSeconds();
+            ev.stop_reason = sr;
+            ev.consecutive_unchanged_failures = stored_checkpoint->repeated_unchanged_failures;
+            ev.useful_progress = outcome.interruption.useful_progress;
+            ev.checkpoint_retained = true;
+            ev.is_resumed_attempt = true;
+            ev.deterministic_repeat_risk = outcome.interruption.deterministic_repeat_risk;
+            ev.incumbent_version = incumbent_version;
+            interruption_events.push_back(ev);
+        }
         total_checkpoints_updated++;
         total_interrupted_slices++;
         return outcome;

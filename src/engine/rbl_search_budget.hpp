@@ -46,20 +46,36 @@ inline std::ostream& operator<<(std::ostream& os, RepairOutcomeType o) {
 }
 
 enum class StopReason {
-    NONE,
-    CLOCK_SLICE,
-    EXPANSION_CAP,
-    GLOBAL_DEADLINE,
-    MAX_AGENTS
+    NONE = 0,
+    WALL_CLOCK_LIMIT = 1,
+    CLOCK_SLICE = WALL_CLOCK_LIMIT,
+    EXPANSION_LIMIT = 2,
+    EXPANSION_CAP = EXPANSION_LIMIT,
+    BOTH_LIMITS_REACHED = 3,
+    GLOBAL_DEADLINE = 4,
+    MAX_AGENTS = 5,
+    SEARCH_COMPLETED = 6,
+    NO_FEASIBLE_PATH = 7,
+    STAGNATION = 8,
+    CHECKPOINT_EVICTION = 9,
+    INVALIDATED_CHECKPOINT = 10,
+    CANCELLED = 11
 };
 
 inline const char* toString(StopReason r) {
     switch (r) {
         case StopReason::NONE: return "NONE";
-        case StopReason::CLOCK_SLICE: return "CLOCK_SLICE";
-        case StopReason::EXPANSION_CAP: return "EXPANSION_CAP";
+        case StopReason::WALL_CLOCK_LIMIT: return "WALL_CLOCK_LIMIT";
+        case StopReason::EXPANSION_LIMIT: return "EXPANSION_LIMIT";
+        case StopReason::BOTH_LIMITS_REACHED: return "BOTH_LIMITS_REACHED";
         case StopReason::GLOBAL_DEADLINE: return "GLOBAL_DEADLINE";
         case StopReason::MAX_AGENTS: return "MAX_AGENTS";
+        case StopReason::SEARCH_COMPLETED: return "SEARCH_COMPLETED";
+        case StopReason::NO_FEASIBLE_PATH: return "NO_FEASIBLE_PATH";
+        case StopReason::STAGNATION: return "STAGNATION";
+        case StopReason::CHECKPOINT_EVICTION: return "CHECKPOINT_EVICTION";
+        case StopReason::INVALIDATED_CHECKPOINT: return "INVALIDATED_CHECKPOINT";
+        case StopReason::CANCELLED: return "CANCELLED";
         default: return "UNKNOWN";
     }
 }
@@ -68,6 +84,25 @@ inline std::ostream& operator<<(std::ostream& os, StopReason r) {
     return os << toString(r);
 }
 
+struct InterruptionEvent {
+    int repair_id = 0;
+    uint64_t checkpoint_id = 0;
+    int unfinished_agent_id = -1;
+    int neighborhood_size = 0;
+    int completed_agents = 0;
+    int remaining_agents = 0;
+    uint64_t expansions_performed = 0;
+    double slice_duration_s = 0.0;
+    double remaining_global_budget_s = 0.0;
+    StopReason stop_reason = StopReason::NONE;
+    int consecutive_unchanged_failures = 0;
+    bool useful_progress = false;
+    bool checkpoint_retained = false;
+    bool is_resumed_attempt = false;
+    bool deterministic_repeat_risk = false;
+    uint64_t incumbent_version = 0;
+};
+
 struct InterruptionRecord {
     int neighborhood_size = 0;
     int completed_prefix_len = 0; // r_done
@@ -75,6 +110,10 @@ struct InterruptionRecord {
     uint64_t current_agent_expansions = 0;
     double current_agent_time_s = 0.0;
     bool has_reusable_prefix = false; // true if r_done > 0
+    bool useful_progress = false;     // true if r_done advanced during this slice
+    bool deterministic_repeat_risk = false;
+    uint64_t checkpoint_id = 0;
+    int saved_slot = -1;
     StopReason stop_reason = StopReason::NONE;
 };
 
@@ -221,7 +260,14 @@ public:
         current_expansions++;
         if (current_expansions > max_expansions) {
             interrupted = true;
-            stop_reason = StopReason::EXPANSION_CAP;
+            if (isGlobalDeadlineExceeded()) {
+                deadline_exceeded = true;
+                stop_reason = StopReason::GLOBAL_DEADLINE;
+            } else if (max_time_seconds < 1e8 && getElapsedSeconds() >= max_time_seconds) {
+                stop_reason = StopReason::BOTH_LIMITS_REACHED;
+            } else {
+                stop_reason = StopReason::EXPANSION_LIMIT;
+            }
             return false;
         }
 
@@ -238,7 +284,9 @@ public:
                 double elapsed = std::chrono::duration<double>(now - start_time).count();
                 if (elapsed >= max_time_seconds) {
                     interrupted = true;
-                    stop_reason = StopReason::CLOCK_SLICE;
+                    stop_reason = (current_expansions >= max_expansions)
+                                      ? StopReason::BOTH_LIMITS_REACHED
+                                      : StopReason::WALL_CLOCK_LIMIT;
                     return false;
                 }
             }
@@ -253,25 +301,28 @@ public:
             stop_reason = StopReason::MAX_AGENTS;
             return false;
         }
-        if (current_expansions >= max_expansions) {
-            interrupted = true;
-            stop_reason = StopReason::EXPANSION_CAP;
-            return false;
-        }
         if (isGlobalDeadlineExceeded()) {
             interrupted = true;
             deadline_exceeded = true;
             stop_reason = StopReason::GLOBAL_DEADLINE;
             return false;
         }
-        if (max_time_seconds < 1e8) {
-            auto now = std::chrono::steady_clock::now();
-            double elapsed = std::chrono::duration<double>(now - start_time).count();
-            if (elapsed >= max_time_seconds) {
-                interrupted = true;
-                stop_reason = StopReason::CLOCK_SLICE;
-                return false;
-            }
+        bool exp_hit = (current_expansions >= max_expansions);
+        bool clk_hit = (max_time_seconds < 1e8 && getElapsedSeconds() >= max_time_seconds);
+        if (exp_hit && clk_hit) {
+            interrupted = true;
+            stop_reason = StopReason::BOTH_LIMITS_REACHED;
+            return false;
+        }
+        if (exp_hit) {
+            interrupted = true;
+            stop_reason = StopReason::EXPANSION_LIMIT;
+            return false;
+        }
+        if (clk_hit) {
+            interrupted = true;
+            stop_reason = StopReason::WALL_CLOCK_LIMIT;
+            return false;
         }
         return true;
     }

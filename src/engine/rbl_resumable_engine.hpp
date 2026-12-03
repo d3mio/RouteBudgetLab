@@ -134,12 +134,19 @@ public:
     int getInterruptedSlices() const { return total_interrupted_slices; }
     int getStoppedClockSlice() const { return total_stopped_clock_slice; }
     int getStoppedExpansionCap() const { return total_stopped_expansion_cap; }
+    int getStoppedBothLimits() const { return total_stopped_both_limits; }
     int getStoppedGlobalDeadline() const { return total_stopped_global_deadline; }
     int getStoppedMaxAgents() const { return total_stopped_max_agents; }
     int getCheckpointsSaved() const { return total_checkpoints_saved; }
     int getCheckpointsUpdated() const { return total_checkpoints_updated; }
     uint64_t getTotalExpansions() const { return total_expansions; }
     uint64_t getRepeatedExpansions() const { return total_repeated_expansions; }
+
+    // Interruption-Aware Resumption (IAR) engine hooks
+    void setSkipEmptyPrefixSave(bool skip) { skip_empty_prefix_save = skip; }
+    bool getSkipEmptyPrefixSave() const { return skip_empty_prefix_save; }
+    void setEventTraceEnabled(bool enable) { enable_event_trace = enable; }
+    const std::vector<InterruptionEvent>& getInterruptionEvents() const { return interruption_events; }
 
     // Partial Acceptance Feature Controls & Policy
     void setPartialAcceptanceEnabled(bool enable) { enable_partial_acceptance = enable; }
@@ -284,10 +291,14 @@ private:
     int total_interrupted_slices = 0;
     int total_stopped_clock_slice = 0;
     int total_stopped_expansion_cap = 0;
+    int total_stopped_both_limits = 0;
     int total_stopped_global_deadline = 0;
     int total_stopped_max_agents = 0;
     int total_checkpoints_saved = 0;
     int total_checkpoints_updated = 0;
+    bool skip_empty_prefix_save = false;
+    bool enable_event_trace = false;
+    std::vector<InterruptionEvent> interruption_events;
     uint64_t total_expansions = 0;
     uint64_t total_repeated_expansions = 0;
 

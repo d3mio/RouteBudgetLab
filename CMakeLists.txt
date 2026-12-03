@@ -158,6 +158,11 @@ add_test(NAME recovery_correctness_tests COMMAND rbl_recovery_correctness_tests 
 
 set_tests_properties(recovery_correctness_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+# Interruption-Aware Adaptive Resumption (IAR) Unit & Integration Tests
+add_executable(rbl_stop_aware_tests tests/stop_aware_tests.cpp)
+target_link_libraries(rbl_stop_aware_tests PRIVATE rbl_engine)
+add_test(NAME stop_aware_resumption_tests COMMAND rbl_stop_aware_tests ${CMAKE_SOURCE_DIR}/data/sample/random-32-32-20.map ${CMAKE_SOURCE_DIR}/data/sample/random-32-32-20-random-1.scen)
+
 # Development-only reserve measurement; not a benchmark result or CTest threshold.
 add_executable(rbl_reserve_calibration tests/reserve_calibration.cpp)
 target_link_libraries(rbl_reserve_calibration PRIVATE rbl_engine)

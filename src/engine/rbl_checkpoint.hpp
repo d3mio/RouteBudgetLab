@@ -22,6 +22,7 @@
 
 // Include anytime-mapf types
 #include "common.h"
+#include "rbl_search_budget.hpp"
 
 namespace rbl {
 
@@ -88,6 +89,25 @@ struct MacroPrefixCheckpoint {
     double restore_time_us = 0.0;
     int consecutive_stagnant_attempts = 0; // Number of consecutive resumptions without advancing r_done
 
+    // 8. Interruption-Aware Resumption (IAR) & Repeated-Failure Tracking
+    StopReason last_stop_reason = StopReason::NONE;
+    int last_failed_agent_id = -1;
+    int last_failed_r_done = -1;
+    uint64_t last_failed_incumbent_version = 0;
+    uint64_t last_failed_expansion_cap = 0;
+    double last_failed_slice_s = 0.0;
+    int total_resume_attempts = 0;
+    int total_stagnant_attempts = 0;
+    int repeated_unchanged_failures = 0;
+    double time_spent_without_progress_s = 0.0;
+    bool progressed_last_slice = true;
+    bool is_deferred = false;
+    bool ever_deferred = false;
+    int defer_until_iteration = 0;
+    int deferred_count = 0;
+    int created_at_iteration = 0;
+    int last_attempted_iteration = 0;
+
     // Retained memory footprint in bytes
     size_t getMemoryFootprintBytes() const {
         size_t bytes = sizeof(MacroPrefixCheckpoint);
@@ -137,6 +157,23 @@ struct MacroPrefixCheckpoint {
         save_time_us = 0.0;
         restore_time_us = 0.0;
         consecutive_stagnant_attempts = 0;
+        last_stop_reason = StopReason::NONE;
+        last_failed_agent_id = -1;
+        last_failed_r_done = -1;
+        last_failed_incumbent_version = 0;
+        last_failed_expansion_cap = 0;
+        last_failed_slice_s = 0.0;
+        total_resume_attempts = 0;
+        total_stagnant_attempts = 0;
+        repeated_unchanged_failures = 0;
+        time_spent_without_progress_s = 0.0;
+        progressed_last_slice = true;
+        is_deferred = false;
+        ever_deferred = false;
+        defer_until_iteration = 0;
+        deferred_count = 0;
+        created_at_iteration = 0;
+        last_attempted_iteration = 0;
     }
 };
 
@@ -177,8 +214,14 @@ public:
             }
         }
         int target_slot = 0;
-        if (max_capacity > 1 && slots[1].checkpoint_id < slots[0].checkpoint_id) {
-            target_slot = 1;
+        if (max_capacity > 1) {
+            if (slots[1].is_deferred && !slots[0].is_deferred) {
+                target_slot = 1;
+            } else if (slots[0].is_deferred && !slots[1].is_deferred) {
+                target_slot = 0;
+            } else if (slots[1].checkpoint_id < slots[0].checkpoint_id) {
+                target_slot = 1;
+            }
         }
         return target_slot;
     }
@@ -205,11 +248,17 @@ public:
             }
         }
 
-        // 2. If all slots full, apply deterministic FIFO / oldest-id eviction
+        // 2. If all slots full, apply deterministic deferred-first / FIFO eviction
         if (target_slot == -1) {
             target_slot = 0;
-            if (max_capacity > 1 && slots[1].checkpoint_id < slots[0].checkpoint_id) {
-                target_slot = 1;
+            if (max_capacity > 1) {
+                if (slots[1].is_deferred && !slots[0].is_deferred) {
+                    target_slot = 1;
+                } else if (slots[0].is_deferred && !slots[1].is_deferred) {
+                    target_slot = 0;
+                } else if (slots[1].checkpoint_id < slots[0].checkpoint_id) {
+                    target_slot = 1;
+                }
             }
             slots[target_slot].lifecycle = CheckpointLifecycle::DISCARDED;
             total_evictions++;

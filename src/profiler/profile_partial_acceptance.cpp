@@ -21,6 +21,7 @@
 #include "Instance.h"
 #include "rbl_resumable_engine.hpp"
 #include "rbl_partial_acceptance.hpp"
+#include "rbl_stop_aware_scheduler.hpp"
 #include "rbl_validator.hpp"
 
 namespace po = boost::program_options;
@@ -164,41 +165,7 @@ LatencyStats computeLatencyStats(std::vector<double> vals) {
     return s;
 }
 
-// Find oldest compatible suspended checkpoint slot using FIFO order + stagnation eviction
-int selectCompatibleResumeSlot(ResumableRepairEngine& engine,
-                               bool resumption_enabled,
-                               int max_stagnant_attempts,
-                               int& stagnant_evictions,
-                               int& incompatible_evictions) {
-    if (!resumption_enabled) return -1;
-    int cap = engine.getCheckpointStore().getCapacity();
-    int best_slot = -1;
-    uint64_t oldest_id = std::numeric_limits<uint64_t>::max();
-
-    for (int s = 0; s < cap; ++s) {
-        const auto* cp = engine.getCheckpointStore().getCheckpoint(s);
-        if (!cp) continue;
-
-        if (cp->consecutive_stagnant_attempts >= max_stagnant_attempts) {
-            engine.getCheckpointStore().markDiscarded(s, CheckpointRemoval::Stagnation);
-            stagnant_evictions++;
-            continue;
-        }
-
-        CompatibilityReport rep = engine.validateCheckpoint(s, RetentionPolicy::WHOLE_CHECKPOINT_SELECTIVE);
-        if (!rep.isCompatible()) {
-            engine.getCheckpointStore().markDiscarded(s);
-            incompatible_evictions++;
-            continue;
-        }
-
-        if (cp->checkpoint_id < oldest_id) {
-            oldest_id = cp->checkpoint_id;
-            best_slot = s;
-        }
-    }
-    return best_slot;
-}
+// Legacy FIFO selection is handled inside StopAwareScheduler (SchedulerMode::FIFO_ORIGINAL).
 
 } // anonymous namespace
 
@@ -231,6 +198,7 @@ int main(int argc, char* argv[]) {
     std::string load_init_path;
     std::string dump_init_path;
     std::string dump_final_path;
+    std::string dump_events_path;
     int num_agents = 50;
     double time_budget_s = 5.0;
     double slice_budget_s = 0.005;
@@ -238,6 +206,8 @@ int main(int argc, char* argv[]) {
     int rng_seed = 0;
     double terminal_reserve_s = 0.013;
     bool terminal_reserve_control = false;
+    int iar_cooldown = 3;
+    int iar_max_deferrals = 2;
 
     po::options_description desc("RouteBudget Lab - Partial Acceptance Profiler");
     desc.add_options()
@@ -256,7 +226,13 @@ int main(int argc, char* argv[]) {
         ("neighborhood-size,k", po::value<int>(&neighborhood_size)->default_value(8), "Neighborhood size k")
         ("seed", po::value<int>(&rng_seed)->default_value(0), "Random seed")
         ("policy,p", po::value<std::string>(&policy_str)->default_value("RESUMPTION_NO_PA"),
-         "Policy: RESUMPTION_NO_PA, PA_EVERY_INTERRUPTION_FILTERED, PA_EVICTION_ONLY, PA_TERMINAL_ONLY, PA_EVICTION_AND_TERMINAL (or DISCARD_NO_PA, EXACT_PARTIAL_ACCEPTANCE, GREEDY_PARTIAL_ACCEPTANCE)")
+         "Policy: RESUMPTION_NO_PA, DISCARD_NO_PA, UNINTERRUPTED_REPAIR, GATED_BLOCKER_CLOSURE, STALL_ONLY_RESUME, STOP_AWARE_RESUME, STOP_AWARE_NO_COOLDOWN, STOP_AWARE_DISCARD_ON_CHANGE, STOP_AWARE_ADAPTIVE_K, ADAPTIVE_K_ONLY, or PA_* variants")
+        ("iar-cooldown", po::value<int>(&iar_cooldown)->default_value(3),
+         "Bounded deferral cooldown iterations for STOP_AWARE_* policies (default 3)")
+        ("iar-max-deferrals", po::value<int>(&iar_max_deferrals)->default_value(2),
+         "Maximum deferrals per checkpoint for STOP_AWARE_* policies (default 2)")
+        ("dump-events", po::value<std::string>(&dump_events_path)->default_value(""),
+         "Optional JSON output path for detailed per-interruption event trace")
         ("terminal-reserve", po::value<double>(&terminal_reserve_s)->default_value(0.013),
          "Terminal reserve before deadline for recovery evaluation (seconds, default 0.013 = 13 ms)")
         ("terminal-reserve-control", po::bool_switch(&terminal_reserve_control)->default_value(false),
@@ -289,10 +265,13 @@ int main(int argc, char* argv[]) {
         "PA_EVICTION_ONLY", "PA_TERMINAL_ONLY", "PA_EVICTION_AND_TERMINAL",
         "GATED_BLOCKER_CLOSURE",
         "DISCARD_NO_PA", "EXACT_PARTIAL_ACCEPTANCE", "GREEDY_PARTIAL_ACCEPTANCE",
-        "UNINTERRUPTED_REPAIR"};
+        "UNINTERRUPTED_REPAIR",
+        "STALL_ONLY_RESUME", "STOP_AWARE_RESUME", "STOP_AWARE_NO_COOLDOWN",
+        "STOP_AWARE_DISCARD_ON_CHANGE", "STOP_AWARE_ADAPTIVE_K", "ADAPTIVE_K_ONLY"};
     if (!known_policies.count(policy_str) || !known_slice_modes.count(slice_mode) ||
         time_budget_s <= 0 || slice_budget_s <= 0 ||
-        terminal_reserve_s < 0 || neighborhood_size <= 0 || num_agents <= 0) {
+        terminal_reserve_s < 0 || neighborhood_size <= 0 || num_agents <= 0 ||
+        iar_cooldown < 0 || iar_max_deferrals < 0) {
         std::cerr << "Invalid policy or planning parameter" << std::endl; return 2;
     }
     Instance instance(map_file, scen_file, num_agents);
@@ -313,16 +292,64 @@ int main(int argc, char* argv[]) {
 
     bool is_uninterrupted = (policy_str == "UNINTERRUPTED_REPAIR");
     bool resumption_enabled = (policy_str != "DISCARD_NO_PA" && !is_uninterrupted);
-    SelectiveRecoveryPolicy sel_policy = is_uninterrupted ? SelectiveRecoveryPolicy::RESUMPTION_NO_PA : parseSelectiveRecoveryPolicy(policy_str);
+    bool is_iar_family = (policy_str == "STALL_ONLY_RESUME" ||
+                          policy_str == "STOP_AWARE_RESUME" ||
+                          policy_str == "STOP_AWARE_NO_COOLDOWN" ||
+                          policy_str == "STOP_AWARE_DISCARD_ON_CHANGE" ||
+                          policy_str == "STOP_AWARE_ADAPTIVE_K" ||
+                          policy_str == "ADAPTIVE_K_ONLY");
+    SelectiveRecoveryPolicy sel_policy = (is_uninterrupted || is_iar_family)
+        ? SelectiveRecoveryPolicy::RESUMPTION_NO_PA
+        : parseSelectiveRecoveryPolicy(policy_str);
     PartialAcceptancePolicy pa_policy = PartialAcceptancePolicy::OFF;
     if (policy_str == "EXACT_PARTIAL_ACCEPTANCE") {
         pa_policy = PartialAcceptancePolicy::EXACT_CLOSURE;
     } else if (policy_str == "GREEDY_PARTIAL_ACCEPTANCE" || (!is_uninterrupted && sel_policy != SelectiveRecoveryPolicy::RESUMPTION_NO_PA)) {
         pa_policy = PartialAcceptancePolicy::GREEDY_DEPENDENCY;
     }
-    bool use_pa = (mode_str == "online") && !is_uninterrupted &&
+    bool use_pa = (mode_str == "online") && !is_uninterrupted && !is_iar_family &&
                   (sel_policy != SelectiveRecoveryPolicy::RESUMPTION_NO_PA ||
                    policy_str == "GREEDY_PARTIAL_ACCEPTANCE" || policy_str == "EXACT_PARTIAL_ACCEPTANCE");
+
+    StopAwareConfig sched_cfg;
+    sched_cfg.initial_k = neighborhood_size;
+    if (policy_str == "STALL_ONLY_RESUME") {
+        sched_cfg.mode = SchedulerMode::STALL_ONLY;
+        sched_cfg.max_stagnant_attempts = 1;
+        sched_cfg.skip_empty_prefix_save = true;
+    } else if (policy_str == "STOP_AWARE_RESUME") {
+        sched_cfg.mode = SchedulerMode::STOP_AWARE;
+        sched_cfg.cooldown_iterations = iar_cooldown;
+        sched_cfg.max_deferrals = iar_max_deferrals;
+        sched_cfg.skip_empty_prefix_save = true;
+    } else if (policy_str == "STOP_AWARE_NO_COOLDOWN") {
+        sched_cfg.mode = SchedulerMode::STOP_AWARE;
+        sched_cfg.cooldown_iterations = 0;
+        sched_cfg.max_deferrals = 0;
+        sched_cfg.skip_empty_prefix_save = true;
+    } else if (policy_str == "STOP_AWARE_DISCARD_ON_CHANGE") {
+        sched_cfg.mode = SchedulerMode::STOP_AWARE_DISCARD_ON_CHANGE;
+        sched_cfg.cooldown_iterations = iar_cooldown;
+        sched_cfg.max_deferrals = iar_max_deferrals;
+        sched_cfg.skip_empty_prefix_save = true;
+    } else if (policy_str == "STOP_AWARE_ADAPTIVE_K") {
+        sched_cfg.mode = SchedulerMode::STOP_AWARE;
+        sched_cfg.cooldown_iterations = iar_cooldown;
+        sched_cfg.max_deferrals = iar_max_deferrals;
+        sched_cfg.skip_empty_prefix_save = true;
+        sched_cfg.enable_adaptive_k = true;
+        sched_cfg.adaptive_k_uses_stop_reason = true;
+    } else if (policy_str == "ADAPTIVE_K_ONLY") {
+        sched_cfg.mode = SchedulerMode::FIFO_ORIGINAL;
+        sched_cfg.max_stagnant_attempts = 2;
+        sched_cfg.skip_empty_prefix_save = false;
+        sched_cfg.enable_adaptive_k = true;
+        sched_cfg.adaptive_k_uses_stop_reason = false;
+    } else {
+        sched_cfg.mode = SchedulerMode::FIFO_ORIGINAL;
+        sched_cfg.max_stagnant_attempts = 2;
+        sched_cfg.skip_empty_prefix_save = false;
+    }
 
     int store_capacity = resumption_enabled ? 2 : 0;
     ResumableRepairEngine engine(instance, false, store_capacity);
@@ -330,9 +357,14 @@ int main(int argc, char* argv[]) {
     engine.setSelectiveRecoveryPolicy(sel_policy);
     engine.setPartialAcceptanceEnabled(use_pa);
     engine.setPartialAcceptancePolicy(pa_policy);
+    engine.setSkipEmptyPrefixSave(sched_cfg.skip_empty_prefix_save);
+    if (!dump_events_path.empty()) {
+        engine.setEventTraceEnabled(true);
+    }
     if (mode_str == "offline_snapshots") {
         engine.setSnapshotCaptureEnabled(true);
     }
+    StopAwareScheduler scheduler(sched_cfg, num_agents);
 
     std::string init_val_err;
     if (!engine.validateIncumbent(init_val_err)) {
@@ -349,7 +381,6 @@ int main(int argc, char* argv[]) {
          sel_policy == SelectiveRecoveryPolicy::PA_EVICTION_AND_TERMINAL ||
          sel_policy == SelectiveRecoveryPolicy::GATED_BLOCKER_CLOSURE);
     double effective_cutoff_reserve_s = (terminal_recovery_needed || terminal_reserve_control) ? terminal_reserve_s : t_reserve_s;
-    const int max_stagnant_attempts = 2;
     auto t_global_start = std::chrono::steady_clock::now();
     return_boundary.file = output_file + ".return.json";
     return_boundary.start = t_global_start;
@@ -364,12 +395,19 @@ int main(int argc, char* argv[]) {
     int total_iterations = 0;
     int fresh_actions_count = 0;
     int resumed_actions_count = 0;
-    int stagnant_evictions = 0;
-    int incompatible_evictions = 0;
     double time_of_last_accepted_commit_s = 0.0;
+    double time_to_first_improvement_s = -1.0;
+    double max_slice_duration_s = 0.0;
+    size_t peak_checkpoint_memory_bytes = engine.getCheckpointStore().getTotalRetainedMemoryBytes();
 
     std::vector<std::pair<double, int64_t>> anytime_cost_trajectory;
     anytime_cost_trajectory.push_back({0.0, initial_cost});
+
+    const uint64_t resolved_cap = (explicit_expansion_cap > 0)
+        ? explicit_expansion_cap
+        : std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
+    const uint64_t planned_expansion_cap =
+        (is_uninterrupted || slice_mode == "timer") ? UINT64_MAX : resolved_cap;
 
     // Execute Anytime MAPF-LNS repair loop until global deadline reserve
     while (true) {
@@ -381,8 +419,9 @@ int main(int argc, char* argv[]) {
             break;
         }
 
-        int resume_slot = is_uninterrupted ? -1 : selectCompatibleResumeSlot(
-            engine, resumption_enabled, max_stagnant_attempts, stagnant_evictions, incompatible_evictions);
+        int resume_slot = is_uninterrupted ? -1 : scheduler.selectSlot(
+            engine, resumption_enabled, total_iterations + 1,
+            planned_expansion_cap, b_k - effective_cutoff_reserve_s, slice_budget_s);
 
         auto t_pre_exec = std::chrono::steady_clock::now();
         double elapsed_pre_s = std::chrono::duration<double>(t_pre_exec - t_global_start).count();
@@ -393,9 +432,6 @@ int main(int argc, char* argv[]) {
 
         double effective_slice_s;
         uint64_t expansion_cap;
-        const uint64_t resolved_cap = (explicit_expansion_cap > 0)
-            ? explicit_expansion_cap
-            : std::max<uint64_t>(50, static_cast<uint64_t>(slice_budget_s * 100000.0));
         if (is_uninterrupted) {
             // Uninterrupted repair runs for the entire remaining global budget without artificial slice cutoffs
             effective_slice_s = std::max(0.0001, b_k_exec - effective_cutoff_reserve_s);
@@ -418,22 +454,37 @@ int main(int argc, char* argv[]) {
 
         total_iterations++;
         RepairOutcome outcome;
+        bool was_resumed = (resume_slot >= 0);
+        bool resumed_was_ever_deferred = false;
 
-        if (resume_slot >= 0) {
+        if (was_resumed) {
+            if (const auto* cp_pre = engine.getCheckpointStore().getCheckpoint(resume_slot)) {
+                resumed_was_ever_deferred = cp_pre->ever_deferred;
+            }
             resumed_actions_count++;
-            outcome = engine.resumeCheckpoint(resume_slot, slice_budget, RetentionPolicy::WHOLE_CHECKPOINT_SELECTIVE);
+            outcome = engine.resumeCheckpoint(resume_slot, slice_budget, scheduler.getRetentionPolicy());
         } else {
             fresh_actions_count++;
             std::shuffle(all_agents.begin(), all_agents.end(), rng);
-            int k = std::min(neighborhood_size, num_agents);
+            int k = std::min(scheduler.getActiveK(), num_agents);
             std::vector<int> neighborhood(all_agents.begin(), all_agents.begin() + k);
             unsigned int repair_seed = rng();
             outcome = engine.attemptFreshRepair(neighborhood, slice_budget, repair_seed);
         }
 
+        max_slice_duration_s = std::max(max_slice_duration_s, outcome.duration_s);
+        peak_checkpoint_memory_bytes = std::max(
+            peak_checkpoint_memory_bytes,
+            engine.getCheckpointStore().getTotalRetainedMemoryBytes());
+        scheduler.onActionOutcome(engine, outcome, was_resumed, resumed_was_ever_deferred, total_iterations);
+
         if (outcome.type == RepairOutcomeType::STOPPED_DEADLINE) break;
 
     }
+    scheduler.finalizeAtDeadline(engine);
+    const auto& sched_stats = scheduler.getTelemetry();
+    int stagnant_evictions = sched_stats.stagnation_evictions;
+    int incompatible_evictions = sched_stats.incompatible_evictions;
 
     double time_normal_search_stopped_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_global_start).count();
     bool terminal_recovery_called = false;
@@ -456,7 +507,16 @@ int main(int argc, char* argv[]) {
     for (const auto& publication : engine.getPublicationRecords()) {
         const double ts = std::chrono::duration<double>(publication.complete - t_global_start).count();
         anytime_cost_trajectory.push_back({ts, publication.cost});
+        if (time_to_first_improvement_s < 0.0) {
+            time_to_first_improvement_s = ts;
+        }
         time_of_last_accepted_commit_s = ts;
+    }
+
+    int final_makespan = 0;
+    for (const auto& p : engine.getIncumbentPaths()) {
+        int arr = static_cast<int>(PartialAcceptanceOptimizer::computeArrivalCost(p, -1));
+        final_makespan = std::max(final_makespan, arr);
     }
 
     // Compute cost available strictly at or before the deadline vs returned final cost
@@ -778,6 +838,19 @@ int main(int argc, char* argv[]) {
         out << "  \"deadline_overshoot_s\": " << deadline_overshoot_s << ",\n";
         out << "  \"deadline_exceeded_flag\": " << (deadline_exceeded_flag ? "true" : "false") << ",\n";
         out << "  \"time_of_last_accepted_commit_s\": " << time_of_last_accepted_commit_s << ",\n";
+        if (time_to_first_improvement_s >= 0.0) {
+            out << "  \"time_to_first_improvement_s\": " << time_to_first_improvement_s << ",\n";
+        } else {
+            out << "  \"time_to_first_improvement_s\": null,\n";
+        }
+        out << "  \"max_slice_duration_s\": " << max_slice_duration_s << ",\n";
+        out << "  \"makespan\": " << final_makespan << ",\n";
+        out << "  \"peak_checkpoint_memory_bytes\": " << peak_checkpoint_memory_bytes << ",\n";
+        out << "  \"scheduler_mode\": \"" << toString(sched_cfg.mode) << "\",\n";
+        out << "  \"iar_cooldown\": " << sched_cfg.cooldown_iterations << ",\n";
+        out << "  \"iar_max_deferrals\": " << sched_cfg.max_deferrals << ",\n";
+        out << "  \"adaptive_k_enabled\": " << (sched_cfg.enable_adaptive_k ? "true" : "false") << ",\n";
+        out << "  \"final_active_k\": " << scheduler.getActiveK() << ",\n";
         out << "  \"total_iterations\": " << total_iterations << ",\n";
         out << "  \"total_repair_attempts\": " << total_iterations << ",\n";
         out << "  \"fresh_actions_count\": " << fresh_actions_count << ",\n";
@@ -792,8 +865,36 @@ int main(int argc, char* argv[]) {
         out << "  \"checkpoints_updated\": " << engine.getCheckpointsUpdated() << ",\n";
         out << "  \"stopped_clock_slice\": " << engine.getStoppedClockSlice() << ",\n";
         out << "  \"stopped_expansion_cap\": " << engine.getStoppedExpansionCap() << ",\n";
+        out << "  \"stopped_both_limits\": " << engine.getStoppedBothLimits() << ",\n";
         out << "  \"stopped_global_deadline\": " << engine.getStoppedGlobalDeadline() << ",\n";
         out << "  \"stopped_max_agents\": " << engine.getStoppedMaxAgents() << ",\n";
+        out << "  \"iar_telemetry\": {\n";
+        out << "    \"adaptive_decisions\": " << sched_stats.adaptive_decisions << ",\n";
+        out << "    \"checkpoints_deferred\": " << sched_stats.checkpoints_deferred << ",\n";
+        out << "    \"avoided_deterministic_retries\": " << sched_stats.avoided_deterministic_retries << ",\n";
+        out << "    \"avoided_timer_stall_retries\": " << sched_stats.avoided_timer_stall_retries << ",\n";
+        out << "    \"empty_prefix_skips\": " << sched_stats.empty_prefix_skips << ",\n";
+        out << "    \"starvation_retries\": " << sched_stats.starvation_retries << ",\n";
+        out << "    \"aging_evictions\": " << sched_stats.aging_evictions << ",\n";
+        out << "    \"deadline_guard_skips\": " << sched_stats.deadline_guard_skips << ",\n";
+        out << "    \"successful_deferrals\": " << sched_stats.successful_deferrals << ",\n";
+        out << "    \"unsuccessful_deferrals\": " << sched_stats.unsuccessful_deferrals << ",\n";
+        out << "    \"stage1_validations\": " << sched_stats.stage1_validations << ",\n";
+        out << "    \"stage2_validations\": " << sched_stats.stage2_validations << ",\n";
+        out << "    \"stage2_compatible_retained\": " << sched_stats.stage2_compatible_retained << ",\n";
+        out << "    \"stage2_rejected_mutated\": " << sched_stats.stage2_rejected_mutated << ",\n";
+        out << "    \"stage2_rejected_vertex\": " << sched_stats.stage2_rejected_vertex << ",\n";
+        out << "    \"stage2_rejected_edge_swap\": " << sched_stats.stage2_rejected_edge_swap << ",\n";
+        out << "    \"stage2_rejected_stay_at_goal\": " << sched_stats.stage2_rejected_stay_at_goal << ",\n";
+        out << "    \"stage2_rejected_cost_bound\": " << sched_stats.stage2_rejected_cost_bound << ",\n";
+        out << "    \"discard_on_change_discards\": " << sched_stats.discard_on_change_discards << ",\n";
+        out << "    \"repeated_unchanged_failures\": " << sched_stats.repeated_unchanged_failures << ",\n";
+        out << "    \"time_spent_unsuccessful_retries_s\": " << sched_stats.time_spent_unsuccessful_retries_s << ",\n";
+        out << "    \"scheduling_overhead_us\": " << sched_stats.scheduling_overhead_us << ",\n";
+        out << "    \"adaptive_k_changes\": " << sched_stats.adaptive_k_changes << ",\n";
+        out << "    \"k_shrinks\": " << sched_stats.k_shrinks << ",\n";
+        out << "    \"k_grows\": " << sched_stats.k_grows << "\n";
+        out << "  },\n";
         out << "  \"stagnant_checkpoints_evicted\": " << stagnant_evictions << ",\n";
         out << "  \"incompatible_checkpoints_discarded\": " << incompatible_evictions << ",\n";
         out << "  \"total_expansions\": " << engine.getTotalExpansions() << ",\n";
@@ -905,6 +1006,35 @@ int main(int argc, char* argv[]) {
     }
 
     out.close();
+    if (!dump_events_path.empty()) {
+        std::ofstream evout(dump_events_path);
+        if (evout.is_open()) {
+            evout << std::fixed << std::setprecision(9);
+            evout << "[\n";
+            const auto& evs = engine.getInterruptionEvents();
+            for (size_t i = 0; i < evs.size(); ++i) {
+                const auto& e = evs[i];
+                evout << "  {\"repair_id\":" << e.repair_id
+                      << ",\"checkpoint_id\":" << e.checkpoint_id
+                      << ",\"robot_id\":" << e.unfinished_agent_id
+                      << ",\"neighborhood_size\":" << e.neighborhood_size
+                      << ",\"completed_agents\":" << e.completed_agents
+                      << ",\"remaining_agents\":" << e.remaining_agents
+                      << ",\"expansions\":" << e.expansions_performed
+                      << ",\"slice_duration_s\":" << e.slice_duration_s
+                      << ",\"remaining_budget_s\":" << e.remaining_global_budget_s
+                      << ",\"stop_reason\":\"" << toString(e.stop_reason) << "\""
+                      << ",\"consecutive_unchanged_failures\":" << e.consecutive_unchanged_failures
+                      << ",\"useful_progress\":" << (e.useful_progress ? "true" : "false")
+                      << ",\"checkpoint_retained\":" << (e.checkpoint_retained ? "true" : "false")
+                      << ",\"is_resumed\":" << (e.is_resumed_attempt ? "true" : "false")
+                      << ",\"deterministic_repeat_risk\":" << (e.deterministic_repeat_risk ? "true" : "false")
+                      << ",\"incumbent_version\":" << e.incumbent_version
+                      << "}" << (i + 1 < evs.size() ? "," : "") << "\n";
+            }
+            evout << "]\n";
+        }
+    }
     const auto final_output_complete = std::chrono::steady_clock::now();
     std::ofstream timing(output_file + ".timing.json");
     timing << std::setprecision(17) << "{\"serialization_and_output_s\":"
