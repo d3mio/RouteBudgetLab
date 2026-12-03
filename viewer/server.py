@@ -13,7 +13,8 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIR = REPO_ROOT / "viewer"
-REPLAYS_DIR = REPO_ROOT / "results" / "phase8" / "replays"
+DEFAULT_REPLAYS_DIR = REPO_ROOT / "results" / "phase8" / "replays"
+ACTIVE_REPLAYS_DIR = DEFAULT_REPLAYS_DIR
 
 class ReplayRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -26,10 +27,10 @@ class ReplayRequestHandler(SimpleHTTPRequestHandler):
         elif path in ("/viewer.css", "/viewer.js"):
             return str(REPO_ROOT / "viewer" / path.lstrip("/"))
         elif path == "/api/replays/index":
-            return str(REPO_ROOT / "results" / "phase8" / "replays" / "replays_index.json")
+            return str(ACTIVE_REPLAYS_DIR / "replays_index.json")
         elif path.startswith("/api/replays/"):
-            filename = path[len("/api/replays/"):]
-            return str(REPO_ROOT / "results" / "phase8" / "replays" / filename)
+            filename = Path(path[len("/api/replays/"):]).name
+            return str(ACTIVE_REPLAYS_DIR / filename)
         return super().translate_path(path)
 
     def end_headers(self):
@@ -45,10 +46,14 @@ class ReplayRequestHandler(SimpleHTTPRequestHandler):
         super().log_message(format, *args)
 
 def main():
+    global ACTIVE_REPLAYS_DIR
     parser = argparse.ArgumentParser(description="RouteBudget Lab Offline Replay Viewer Server")
     parser.add_argument("--port", type=int, default=8080, help="Port to bind (default: 8080)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
+    parser.add_argument("--replays-dir", type=str, default=str(DEFAULT_REPLAYS_DIR),
+                        help="Directory containing replays_index.json and *.replay.json files")
     args = parser.parse_args()
+    ACTIVE_REPLAYS_DIR = Path(args.replays_dir).resolve()
 
     port = args.port
     max_tries = 10
@@ -65,11 +70,11 @@ def main():
             port += 1
 
     print("=" * 80)
-    print("ROUTEBUDGET LAB - OFFLINE MAPF REPLAY VIEWER (PHASE 8)")
+    print("ROUTEBUDGET LAB - OFFLINE MAPF REPLAY VIEWER (VERIFIED TRAJECTORY INSPECTOR)")
     print("=" * 80)
     print(f"Local Server URL:   http://{args.host}:{port}")
     print(f"Viewer Directory:   {VIEWER_DIR}")
-    print(f"Replays Directory:  {REPLAYS_DIR}")
+    print(f"Replays Directory:  {ACTIVE_REPLAYS_DIR}")
     print("Mode:               Offline Replay of Verified Trajectories (Solver execution not attached)")
     print("=" * 80)
     print(f"Open http://{args.host}:{port} in your browser to inspect validated replays.")

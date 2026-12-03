@@ -89,6 +89,19 @@
     mGoalAgents: document.getElementById("mGoalAgents"),
     mCoordConvention: document.getElementById("mCoordConvention"),
 
+    iarTelemetryCard: document.getElementById("iarTelemetryCard"),
+    mInitFinalCost: document.getElementById("mInitFinalCost"),
+    mCostReduction: document.getElementById("mCostReduction"),
+    mDualValidation: document.getElementById("mDualValidation"),
+    mSliceMode: document.getElementById("mSliceMode"),
+    mStopBreakdown: document.getElementById("mStopBreakdown"),
+    mCpDeferred: document.getElementById("mCpDeferred"),
+    mStage2Stats: document.getElementById("mStage2Stats"),
+    mAvoidedRetries: document.getElementById("mAvoidedRetries"),
+    mSchedOverhead: document.getElementById("mSchedOverhead"),
+    policyCompareCard: document.getElementById("policyCompareCard"),
+    policyCompareList: document.getElementById("policyCompareList"),
+
     agentSelect: document.getElementById("agentSelect"),
     agentColorDot: document.getElementById("agentColorDot"),
     agentTitle: document.getElementById("agentTitle"),
@@ -280,6 +293,65 @@
 
     els.mTotalAgents.textContent = replayData.agents.length;
     els.mCoordConvention.textContent = `${replayData.provenance.source_coordinate_convention} → Normalized (x,y)`;
+
+    // Optional IAR Planning Telemetry Card (populated ONLY from recorded replay data)
+    const pt = replayData.planning_telemetry;
+    if (pt && els.iarTelemetryCard) {
+      els.iarTelemetryCard.style.display = "block";
+      const initC = pt.initial_cost;
+      const finC = replayData.metrics.final_cost;
+      const red = (initC != null) ? (initC - finC) : 0;
+      const pct = (initC && initC > 0) ? ((100.0 * red) / initC).toFixed(2) : "0.00";
+      els.mInitFinalCost.textContent = (initC != null) ? `${initC.toLocaleString()} → ${finC.toLocaleString()}` : `${finC.toLocaleString()}`;
+      els.mCostReduction.textContent = `${red >= 0 ? "-" : "+"}${Math.abs(red).toLocaleString()} (${pct}%)`;
+      els.mDualValidation.textContent = pt.dual_validation || replayData.metrics.validation_status;
+      els.mSliceMode.textContent = `${pt.slice_mode} (${(pt.slice_budget_s * 1000).toFixed(2)} ms, cap=${pt.expansion_cap ?? "∞"})`;
+      els.mStopBreakdown.textContent = `${pt.stopped_clock_slice} / ${pt.stopped_expansion_cap} / ${pt.stopped_both_limits}`;
+      els.mCpDeferred.textContent = `${pt.checkpoints_saved} saved / ${pt.checkpoints_deferred} deferred`;
+      els.mStage2Stats.textContent = `${pt.stage2_validations} (${pt.stage2_compatible_retained} retained)`;
+      els.mAvoidedRetries.textContent = `${pt.avoided_deterministic_retries} det / ${pt.avoided_timer_stall_retries} timer`;
+      els.mSchedOverhead.textContent = `${Number(pt.scheduling_overhead_us || 0).toFixed(1)} µs`;
+    } else if (els.iarTelemetryCard) {
+      els.iarTelemetryCard.style.display = "none";
+    }
+
+    // Matched Policy Comparison Card (other replays in catalog sharing same instance & protocol)
+    if (state.catalog && state.catalog.replays && els.policyCompareCard && els.policyCompareList) {
+      const peers = state.catalog.replays.filter(r =>
+        r.map_name === replayData.provenance.map_name &&
+        r.scenario_id === replayData.provenance.scenario_id &&
+        r.agent_count === replayData.provenance.agent_count &&
+        Math.abs(r.budget_s - replayData.provenance.budget_s) < 0.01 &&
+        r.protocol === replayData.provenance.timing_protocol
+      );
+      if (peers.length > 1) {
+        els.policyCompareCard.style.display = "block";
+        els.policyCompareList.innerHTML = "";
+        peers.forEach(p => {
+          const row = document.createElement("div");
+          row.className = "meta-row";
+          row.style.cursor = "pointer";
+          row.style.padding = "3px 4px";
+          row.style.borderRadius = "4px";
+          if (p.run_id === replayData.run_id) {
+            row.style.background = "rgba(88, 166, 255, 0.16)";
+            row.style.fontWeight = "600";
+          }
+          const lbl = document.createElement("span");
+          lbl.className = "meta-label";
+          lbl.textContent = p.method;
+          const val = document.createElement("span");
+          val.className = "meta-val";
+          val.textContent = `Cost ${p.final_cost.toLocaleString()} (${p.validation_status})`;
+          row.appendChild(lbl);
+          row.appendChild(val);
+          row.addEventListener("click", () => loadReplayBySummary(p));
+          els.policyCompareList.appendChild(row);
+        });
+      } else {
+        els.policyCompareCard.style.display = "none";
+      }
+    }
 
     // Agent Inspector
     populateAgentList(replayData.agents);

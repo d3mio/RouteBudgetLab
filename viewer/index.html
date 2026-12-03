@@ -136,6 +136,24 @@
             <div class="meta-row"><span class="meta-label">Reached Goal:</span><span class="meta-val" id="mGoalAgents">—</span></div>
             <div class="meta-row"><span class="meta-label">Coordinate Format:</span><span class="meta-val code-text" id="mCoordConvention">Normalized (x, y)</span></div>
           </div>
+
+          <div class="section-card" id="iarTelemetryCard" style="display:none;">
+            <h3>Recorded Planning &amp; IAR Telemetry</h3>
+            <div class="meta-row"><span class="meta-label">Initial → Final Cost:</span><span class="meta-val highlight" id="mInitFinalCost">—</span></div>
+            <div class="meta-row"><span class="meta-label">Cost Reduction:</span><span class="meta-val" id="mCostReduction">—</span></div>
+            <div class="meta-row"><span class="meta-label">Dual Validation:</span><span class="meta-val" id="mDualValidation">—</span></div>
+            <div class="meta-row"><span class="meta-label">Slice Mode / Cap:</span><span class="meta-val code-text" id="mSliceMode">—</span></div>
+            <div class="meta-row"><span class="meta-label">Clock / Exp / Both Stops:</span><span class="meta-val" id="mStopBreakdown">—</span></div>
+            <div class="meta-row"><span class="meta-label">Checkpoints Saved / Deferred:</span><span class="meta-val" id="mCpDeferred">—</span></div>
+            <div class="meta-row"><span class="meta-label">Live Stage 2 Validations:</span><span class="meta-val" id="mStage2Stats">—</span></div>
+            <div class="meta-row"><span class="meta-label">Avoided Stalled Retries:</span><span class="meta-val" id="mAvoidedRetries">—</span></div>
+            <div class="meta-row"><span class="meta-label">Scheduling Overhead:</span><span class="meta-val" id="mSchedOverhead">—</span></div>
+          </div>
+
+          <div class="section-card" id="policyCompareCard" style="display:none;">
+            <h3>Matched Policy Comparison</h3>
+            <div id="policyCompareList" style="font-size:12px; line-height:1.5;"></div>
+          </div>
         </div>
 
         <!-- Tab 2: Agent Inspector -->
