@@ -19,9 +19,16 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_VALIDATOR = Path(os.environ.get("RBL_VALIDATOR", str(REPO_ROOT / "build" / "bench-release" / "rbl_validate")))
-if not DEFAULT_VALIDATOR.exists():
-    DEFAULT_VALIDATOR = REPO_ROOT / "build" / "rbl-release" / "rbl_validate"
+_env_val = os.environ.get("RBL_VALIDATOR")
+_env_build = os.environ.get("RBL_BUILD_DIR")
+if _env_val:
+    DEFAULT_VALIDATOR = Path(_env_val)
+elif _env_build:
+    DEFAULT_VALIDATOR = Path(_env_build) / "rbl_validate"
+else:
+    DEFAULT_VALIDATOR = REPO_ROOT / "build" / "bench-release" / "rbl_validate"
+    if not DEFAULT_VALIDATOR.exists():
+        DEFAULT_VALIDATOR = REPO_ROOT / "build" / "rbl-release" / "rbl_validate"
 
 
 def parse_map_width(map_path):

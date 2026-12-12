@@ -103,16 +103,18 @@ struct MacroPrefixCheckpoint {
     bool progressed_last_slice = true;
     bool is_deferred = false;
     bool ever_deferred = false;
+    bool stage2_retained = false;
     int defer_until_iteration = 0;
     int deferred_count = 0;
     int created_at_iteration = 0;
     int last_attempted_iteration = 0;
 
-    // Retained memory footprint in bytes
+    // Retained memory footprint in bytes (includes per-agent version vector)
     size_t getMemoryFootprintBytes() const {
         size_t bytes = sizeof(MacroPrefixCheckpoint);
         bytes += neighborhood_agents.capacity() * sizeof(int);
         bytes += priority_order.capacity() * sizeof(int);
+        bytes += agent_versions_at_save.capacity() * sizeof(uint64_t);
         for (const auto& p : prefix_paths) {
             bytes += sizeof(Path) + p.capacity() * sizeof(PathEntry);
         }
@@ -170,6 +172,7 @@ struct MacroPrefixCheckpoint {
         progressed_last_slice = true;
         is_deferred = false;
         ever_deferred = false;
+        stage2_retained = false;
         defer_until_iteration = 0;
         deferred_count = 0;
         created_at_iteration = 0;

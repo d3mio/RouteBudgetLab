@@ -81,6 +81,7 @@ class TestStopAwareCLI(unittest.TestCase):
             tmp = Path(d)
             for pol in [
                 "STALL_ONLY_RESUME",
+                "REASON_BLIND_DEFER",
                 "STOP_AWARE_RESUME",
                 "STOP_AWARE_NO_COOLDOWN",
                 "STOP_AWARE_DISCARD_ON_CHANGE",
@@ -91,8 +92,22 @@ class TestStopAwareCLI(unittest.TestCase):
                 self.assertIn("iar_telemetry", data)
                 self.assertIn("peak_checkpoint_memory_bytes", data)
                 self.assertIn("makespan", data)
+                self.assertTrue(data["deadline_matches_final_plan"])
+                self.assertEqual(len(data["deadline_plan_fnv64"]), 16)
+                self.assertIn("reason_aware_divergent_decisions", data["iar_telemetry"])
+                self.assertIn("stage2_retained_committed", data["iar_telemetry"])
                 self.assertGreater(data["makespan"], 0)
                 self.assertGreater(data["peak_checkpoint_memory_bytes"], 0)
+
+    def test_balance_selectors_dual_validate(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for sel in ["balance", "balance_bilevel"]:
+                data = self._run_policy(tmp, "STOP_AWARE_RESUME", ["--selector", sel])
+                self.assertEqual(data["selector"], sel)
+                self.assertIn("balance_selector", data)
+                self.assertGreater(data["balance_selector"]["total_selections"], 0)
+                self.assertTrue(data["deadline_matches_final_plan"])
 
     def test_event_trace_dump_and_live_deferrals(self):
         with tempfile.TemporaryDirectory() as d:

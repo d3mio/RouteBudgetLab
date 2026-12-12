@@ -49,7 +49,8 @@ enum class SchedulerMode {
     FIFO_ORIGINAL = 0,
     STALL_ONLY = 1,
     STOP_AWARE = 2,
-    STOP_AWARE_DISCARD_ON_CHANGE = 3
+    STOP_AWARE_DISCARD_ON_CHANGE = 3,
+    REASON_BLIND_DEFER = 4
 };
 
 inline const char* toString(SchedulerMode m) {
@@ -58,6 +59,7 @@ inline const char* toString(SchedulerMode m) {
         case SchedulerMode::STALL_ONLY: return "STALL_ONLY";
         case SchedulerMode::STOP_AWARE: return "STOP_AWARE";
         case SchedulerMode::STOP_AWARE_DISCARD_ON_CHANGE: return "STOP_AWARE_DISCARD_ON_CHANGE";
+        case SchedulerMode::REASON_BLIND_DEFER: return "REASON_BLIND_DEFER";
         default: return "UNKNOWN";
     }
 }
@@ -96,12 +98,21 @@ struct StopAwareTelemetry {
     int stage1_validations = 0;
     int stage2_validations = 0;
     int stage2_compatible_retained = 0;
+    int stage2_retained_resumed = 0;
+    int stage2_retained_completed = 0;
+    int stage2_retained_committed = 0;
+    int64_t stage2_retained_cost_saved = 0;
     int stage2_rejected_mutated = 0;
     int stage2_rejected_vertex = 0;
     int stage2_rejected_edge_swap = 0;
     int stage2_rejected_stay_at_goal = 0;
     int stage2_rejected_cost_bound = 0;
     int discard_on_change_discards = 0;
+
+    // Exact reason-awareness isolation counter:
+    // Counts decisions where STOP_AWARE diverged from matched REASON_BLIND_DEFER
+    // solely by inspecting StopReason (deterministic expansion eviction at cooldown expiry).
+    int reason_aware_divergent_decisions = 0;
 
     // Stall & retry counters
     int stagnation_evictions = 0;
@@ -264,31 +275,41 @@ public:
                     }
                     // Compatible under new incumbent! Wake up and reset stall counter because search constraints changed.
                     cp->is_deferred = false;
+                    cp->stage2_retained = (rep.stage_reached == 2 && rep.isCompatible());
                     cp->consecutive_stagnant_attempts = 0;
                     cp->progressed_last_slice = true;
                 } else {
                     // Cooldown expired without incumbent change
                     auto cls = classifyCheckpoint(*cp, cur_ver, next_expansion_cap, remaining_global_s, slice_s);
                     stats.adaptive_decisions++;
-                    if (cls == CheckpointProgressClass::REPEATED_UNCHANGED_DETERMINISTIC) {
-                        // Provably identical deterministic repeat under same (constraints, rng_seed, E_max)
-                        if (cp->ever_deferred) stats.unsuccessful_deferrals++;
-                        store.markDiscarded(s, CheckpointRemoval::Stagnation);
-                        stats.avoided_deterministic_retries++;
-                        stats.stagnation_evictions++;
-                        continue;
-                    }
                     if (cls == CheckpointProgressClass::INSUFFICIENT_BUDGET) {
                         if (cp->ever_deferred) stats.unsuccessful_deferrals++;
                         store.markDiscarded(s, CheckpointRemoval::Stagnation);
                         stats.deadline_guard_skips++;
                         continue;
                     }
-                    // Non-deterministic timer stall: allow at most 1 bounded aging retry if within deferral cap
+                    if (config.mode != SchedulerMode::REASON_BLIND_DEFER &&
+                        cls == CheckpointProgressClass::REPEATED_UNCHANGED_DETERMINISTIC) {
+                        // Provably identical deterministic repeat under same (constraints, rng_seed, E_max)
+                        if (cp->deferred_count < config.max_deferrals) {
+                            // Matched REASON_BLIND_DEFER would have granted an aging retry here.
+                            stats.reason_aware_divergent_decisions++;
+                        }
+                        if (cp->ever_deferred) stats.unsuccessful_deferrals++;
+                        store.markDiscarded(s, CheckpointRemoval::Stagnation);
+                        stats.avoided_deterministic_retries++;
+                        stats.stagnation_evictions++;
+                        continue;
+                    }
+                    // Non-deterministic timer stall (or reason-blind deferral): allow bounded aging retry if within deferral cap
                     if (cp->deferred_count >= config.max_deferrals) {
                         if (cp->ever_deferred) stats.unsuccessful_deferrals++;
                         store.markDiscarded(s, CheckpointRemoval::Stagnation);
-                        stats.avoided_timer_stall_retries++;
+                        if (cls == CheckpointProgressClass::REPEATED_UNCHANGED_DETERMINISTIC) {
+                            stats.avoided_deterministic_retries++;
+                        } else {
+                            stats.avoided_timer_stall_retries++;
+                        }
                         stats.stagnation_evictions++;
                         continue;
                     }
@@ -369,7 +390,8 @@ public:
                          const RepairOutcome& outcome,
                          bool was_resumed,
                          bool resumed_was_ever_deferred,
-                         int current_iter) {
+                         int current_iter,
+                         bool resumed_was_stage2_retained = false) {
         // Track creation iteration on newly saved fresh checkpoint
         if (!was_resumed && outcome.type == RepairOutcomeType::INTERRUPTED_SLICE) {
             if (outcome.interruption.saved_slot >= 0) {
@@ -385,6 +407,9 @@ public:
         }
 
         if (was_resumed) {
+            if (resumed_was_stage2_retained) {
+                stats.stage2_retained_resumed++;
+            }
             if (outcome.type == RepairOutcomeType::INTERRUPTED_SLICE) {
                 if (!outcome.interruption.useful_progress) {
                     stats.repeated_unchanged_failures++;
@@ -393,12 +418,24 @@ public:
                 if (outcome.interruption.saved_slot >= 0) {
                     if (auto* cp = engine.getCheckpointStore().getCheckpoint(outcome.interruption.saved_slot)) {
                         cp->last_attempted_iteration = current_iter;
+                        if (resumed_was_stage2_retained) {
+                            cp->stage2_retained = true;
+                        }
                     }
                 }
             } else if (outcome.type == RepairOutcomeType::COMPLETED_ACCEPTED ||
                        outcome.type == RepairOutcomeType::COMPLETED_NOT_IMPROVING) {
                 if (resumed_was_ever_deferred) {
                     stats.successful_deferrals++;
+                }
+                if (resumed_was_stage2_retained) {
+                    stats.stage2_retained_completed++;
+                    if (outcome.type == RepairOutcomeType::COMPLETED_ACCEPTED) {
+                        stats.stage2_retained_committed++;
+                        if (outcome.cost_delta < 0) {
+                            stats.stage2_retained_cost_saved += (-outcome.cost_delta);
+                        }
+                    }
                 }
             } else if (outcome.type == RepairOutcomeType::FAILED_NO_PATH ||
                        outcome.type == RepairOutcomeType::DISCARDED_INCOMPATIBLE ||
