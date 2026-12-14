@@ -17,8 +17,8 @@ venv/
 *.tmp
 /tmp/
 
-# Logs & raw benchmark trace dumps
-logs/
+# Local ad-hoc logs & large raw benchmark dumps (keep curated evidence under results/2026-12-12_678_run_study/logs/)
+/logs/
 results/*/raw/
 results/*/paths/
 results/*/init_paths/

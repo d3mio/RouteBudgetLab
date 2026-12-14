@@ -1,0 +1,9 @@
+{
+  "git_rev": "80088338ca5f770f2ce728d13da38ff2be4d4d2c",
+  "platform": "macOS-26.3-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "processor": "arm",
+  "python": "3.13.9 | packaged by Anaconda, Inc. | (main, Oct 21 2025, 19:11:29) [Clang 20.1.8 ]",
+  "protocol_sha256": "5306e07820ad3ef39e9d1d3855cef837e4246cc0e9c70208fc5630664163d471",
+  "started_utc": "2026-12-12T05:52:52.755057+00:00"
+}

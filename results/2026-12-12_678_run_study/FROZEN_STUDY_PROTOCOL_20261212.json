@@ -1,0 +1,477 @@
+{
+  "protocol_id": "RouteBudgetLab_SupervisorReview_20261212",
+  "protocol_status": "INTERNALLY_FROZEN_PRE_EXECUTION",
+  "created_utc": "2026-12-12T05:52:52.728306+00:00",
+  "primary_endpoint": "valid_deadline_sum_of_arrival_costs_lower_is_better",
+  "primary_comparisons": [
+    "STOP_AWARE_RESUME vs DISCARD_NO_PA",
+    "STOP_AWARE_RESUME vs RESUMPTION_NO_PA",
+    "STOP_AWARE_RESUME vs REASON_BLIND_DEFER",
+    "STOP_AWARE_RESUME vs STALL_ONLY_RESUME",
+    "STOP_AWARE_RESUME vs STOP_AWARE_DISCARD_ON_CHANGE",
+    "STOP_AWARE_RESUME vs STOP_AWARE_NO_COOLDOWN",
+    "UNINTERRUPTED_REPAIR vs STOP_AWARE_RESUME"
+  ],
+  "smallest_meaningful_effect_steps": 5.0,
+  "execution_rules": {
+    "sequential_no_parallel_timing": true,
+    "counterbalanced_policy_order": "cyclic_shift_by_task_index",
+    "shared_init_plan_per_instance": true,
+    "dual_independent_validation_required": [
+      "rbl_validate_cpp",
+      "independent_paths_pure_python"
+    ],
+    "preserve_all_losses_ties_failures": true
+  },
+  "cohort_a_core": {
+    "maps": [
+      {
+        "map": "maze-32-32-2",
+        "tier": "TierA_NeverLNS",
+        "partition": "training",
+        "agents": 40
+      },
+      {
+        "map": "warehouse-10-20-10-2-1",
+        "tier": "TierA_NeverLNS",
+        "partition": "training",
+        "agents": 100
+      },
+      {
+        "map": "random-64-64-20",
+        "tier": "TierB_FreshScen",
+        "partition": "test",
+        "agents": 100
+      },
+      {
+        "map": "room-64-64-8",
+        "tier": "TierB_FreshScen",
+        "partition": "test",
+        "agents": 80
+      },
+      {
+        "map": "warehouse-20-40-10-2-1",
+        "tier": "TierB_FreshScen",
+        "partition": "test",
+        "agents": 100
+      },
+      {
+        "map": "ost003d",
+        "tier": "TierB_FreshScen",
+        "partition": "test",
+        "agents": 100
+      }
+    ],
+    "scenarios": [
+      {
+        "scen_idx": 15,
+        "seed": 101
+      },
+      {
+        "scen_idx": 16,
+        "seed": 102
+      }
+    ],
+    "regimes": [
+      {
+        "regime": "timer_0.5ms",
+        "slice_mode": "timer",
+        "slice_s": 0.0005,
+        "expansion_cap": 0
+      },
+      {
+        "regime": "timer_1.0ms",
+        "slice_mode": "timer",
+        "slice_s": 0.001,
+        "expansion_cap": 0
+      },
+      {
+        "regime": "combined_5ms_500",
+        "slice_mode": "combined",
+        "slice_s": 0.005,
+        "expansion_cap": 500
+      },
+      {
+        "regime": "expansion_500",
+        "slice_mode": "expansion",
+        "slice_s": 0.005,
+        "expansion_cap": 500
+      }
+    ],
+    "policies": [
+      "DISCARD_NO_PA",
+      "RESUMPTION_NO_PA",
+      "STALL_ONLY_RESUME",
+      "REASON_BLIND_DEFER",
+      "STOP_AWARE_NO_COOLDOWN",
+      "STOP_AWARE_DISCARD_ON_CHANGE",
+      "STOP_AWARE_RESUME",
+      "UNINTERRUPTED_REPAIR"
+    ],
+    "selector": "random",
+    "budget_s": 1.0,
+    "k": 8,
+    "expected_runs": 384
+  },
+  "cohort_b_secondary": {
+    "b1_gated_reserve": {
+      "maps": [
+        {
+          "map": "maze-32-32-2",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 40
+        },
+        {
+          "map": "warehouse-10-20-10-2-1",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 100
+        },
+        {
+          "map": "random-64-64-20",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "room-64-64-8",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 80
+        },
+        {
+          "map": "warehouse-20-40-10-2-1",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "ost003d",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        }
+      ],
+      "scen_idx": 15,
+      "seed": 101,
+      "regime": {
+        "regime": "combined_5ms_500",
+        "slice_mode": "combined",
+        "slice_s": 0.005,
+        "expansion_cap": 500
+      },
+      "variants": [
+        {
+          "label": "RESUMPTION_NO_PA",
+          "policy": "RESUMPTION_NO_PA",
+          "extra": []
+        },
+        {
+          "label": "RESUMPTION_RESERVE_CONTROL",
+          "policy": "RESUMPTION_NO_PA",
+          "extra": [
+            "--terminal-reserve-control"
+          ]
+        },
+        {
+          "label": "GATED_BLOCKER_CLOSURE",
+          "policy": "GATED_BLOCKER_CLOSURE",
+          "extra": []
+        },
+        {
+          "label": "STOP_AWARE_RESUME",
+          "policy": "STOP_AWARE_RESUME",
+          "extra": []
+        }
+      ],
+      "budget_s": 1.0,
+      "k": 8,
+      "expected_runs": 24
+    },
+    "b2_k4_scaling": {
+      "maps": [
+        {
+          "map": "maze-32-32-2",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 40
+        },
+        {
+          "map": "warehouse-10-20-10-2-1",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 100
+        },
+        {
+          "map": "random-64-64-20",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "room-64-64-8",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 80
+        },
+        {
+          "map": "warehouse-20-40-10-2-1",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "ost003d",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        }
+      ],
+      "scen_idx": 15,
+      "seed": 101,
+      "regimes": [
+        {
+          "regime": "timer_1.0ms",
+          "slice_mode": "timer",
+          "slice_s": 0.001,
+          "expansion_cap": 0
+        },
+        {
+          "regime": "combined_5ms_500",
+          "slice_mode": "combined",
+          "slice_s": 0.005,
+          "expansion_cap": 500
+        }
+      ],
+      "policies": [
+        "DISCARD_NO_PA",
+        "RESUMPTION_NO_PA",
+        "STOP_AWARE_RESUME"
+      ],
+      "budget_s": 1.0,
+      "k": 4,
+      "expected_runs": 36
+    },
+    "b3_b2s_scaling": {
+      "maps": [
+        {
+          "map": "maze-32-32-2",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 40
+        },
+        {
+          "map": "warehouse-10-20-10-2-1",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 100
+        },
+        {
+          "map": "random-64-64-20",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "room-64-64-8",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 80
+        },
+        {
+          "map": "warehouse-20-40-10-2-1",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "ost003d",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        }
+      ],
+      "scen_idx": 15,
+      "seed": 101,
+      "regime": {
+        "regime": "combined_5ms_500",
+        "slice_mode": "combined",
+        "slice_s": 0.005,
+        "expansion_cap": 500
+      },
+      "policies": [
+        "DISCARD_NO_PA",
+        "RESUMPTION_NO_PA",
+        "STOP_AWARE_RESUME"
+      ],
+      "budget_s": 2.0,
+      "k": 8,
+      "expected_runs": 18
+    },
+    "b4_adaptive_k": {
+      "maps": [
+        {
+          "map": "maze-32-32-2",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 40
+        },
+        {
+          "map": "warehouse-10-20-10-2-1",
+          "tier": "TierA_NeverLNS",
+          "partition": "training",
+          "agents": 100
+        },
+        {
+          "map": "random-64-64-20",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "room-64-64-8",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 80
+        },
+        {
+          "map": "warehouse-20-40-10-2-1",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        },
+        {
+          "map": "ost003d",
+          "tier": "TierB_FreshScen",
+          "partition": "test",
+          "agents": 100
+        }
+      ],
+      "scen_idx": 15,
+      "seed": 101,
+      "regimes": [
+        {
+          "regime": "timer_1.0ms",
+          "slice_mode": "timer",
+          "slice_s": 0.001,
+          "expansion_cap": 0
+        },
+        {
+          "regime": "combined_5ms_500",
+          "slice_mode": "combined",
+          "slice_s": 0.005,
+          "expansion_cap": 500
+        }
+      ],
+      "policies": [
+        "STOP_AWARE_ADAPTIVE_K"
+      ],
+      "budget_s": 1.0,
+      "k": 8,
+      "expected_runs": 12
+    }
+  },
+  "init_feasibility_screen_pre_freeze": [
+    "maze-32-32-2: N=40 selected after N=60 failed sequential PP init at agent 58 on random-15.",
+    "room-64-64-8: N=80 selected after N=100 failed sequential PP init at agent 92 on random-15.",
+    "Cohort C fresh scenarios: random-17, random-18, random-20 selected after room-64-64-8-random-19 failed sequential PP init at agent 54 even at N=70."
+  ],
+  "cohort_c_balance_external": {
+    "upstream_planner": "BALANCE (Phan et al., AAAI 2024, vendored third_party/anytime-mapf)",
+    "maps": [
+      {
+        "map": "random-64-64-20",
+        "tier": "Fresh_random17_18_20",
+        "partition": "test",
+        "agents": 100
+      },
+      {
+        "map": "room-64-64-8",
+        "tier": "Fresh_random17_18_20",
+        "partition": "test",
+        "agents": 80
+      },
+      {
+        "map": "warehouse-20-40-10-2-1",
+        "tier": "Fresh_random17_18_20",
+        "partition": "test",
+        "agents": 100
+      },
+      {
+        "map": "ost003d",
+        "tier": "Fresh_random17_18_20",
+        "partition": "test",
+        "agents": 100
+      }
+    ],
+    "scenarios": [
+      17,
+      18,
+      20
+    ],
+    "fixed_k_runs": {
+      "selector": "balance",
+      "k": 8,
+      "budget_s": 1.0,
+      "regime_seeds": [
+        {
+          "regime": "timer_1.0ms",
+          "slice_mode": "timer",
+          "slice_s": 0.001,
+          "expansion_cap": 0,
+          "seeds": [
+            201,
+            202
+          ]
+        },
+        {
+          "regime": "combined_5ms_500",
+          "slice_mode": "combined",
+          "slice_s": 0.005,
+          "expansion_cap": 500,
+          "seeds": [
+            201
+          ]
+        }
+      ],
+      "policies": [
+        "DISCARD_NO_PA",
+        "RESUMPTION_NO_PA",
+        "REASON_BLIND_DEFER",
+        "STOP_AWARE_RESUME",
+        "UNINTERRUPTED_REPAIR"
+      ],
+      "expected_runs": 180
+    },
+    "bilevel_runs": {
+      "selector": "balance_bilevel",
+      "k": 8,
+      "budget_s": 1.0,
+      "scenarios": [
+        17
+      ],
+      "regimes": [
+        {
+          "regime": "timer_1.0ms",
+          "slice_mode": "timer",
+          "slice_s": 0.001,
+          "expansion_cap": 0
+        },
+        {
+          "regime": "combined_5ms_500",
+          "slice_mode": "combined",
+          "slice_s": 0.005,
+          "expansion_cap": 500
+        }
+      ],
+      "seed": 201,
+      "policies": [
+        "DISCARD_NO_PA",
+        "RESUMPTION_NO_PA",
+        "STOP_AWARE_RESUME"
+      ],
+      "expected_runs": 24
+    }
+  }
+}

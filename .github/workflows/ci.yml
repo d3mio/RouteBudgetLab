@@ -1,0 +1,49 @@
+name: RouteBudget Lab CI
+
+on:
+  push:
+    branches: [main, Test, "github/*"]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Boost (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libboost-program-options-dev libboost-system-dev libboost-filesystem-dev
+
+      - name: Install Boost (macOS)
+        if: runner.os == 'macOS'
+        run: brew install boost
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python test dependencies
+        run: pip install pytest
+
+      - name: Configure and build Release
+        run: |
+          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/release -j 4
+
+      - name: Run CTest (14 suites)
+        run: ctest --test-dir build/release --output-on-failure
+
+      - name: Run Pytest (34 tests)
+        env:
+          RBL_BUILD_DIR: ${{ github.workspace }}/build/release
+        run: python3 -m pytest tests/ -v
+
+      - name: Recompute archived 678-run headline stats & protocol SHA-256
+        run: python3 scripts/recompute_headline_stats.py

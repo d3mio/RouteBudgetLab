@@ -1,0 +1,6 @@
+=== Toolchain ===
+Apple clang version 21.0.0 (clang-2100.1.1.101)
+Target: arm64-apple-darwin25.3.0
+cmake version 4.4.2
+Python 3.13.9
+Darwin Disass-Macbook-Air.local 25.3.0 Darwin Kernel Version 25.3.0: Wed Jan 28 20:53:31 PST 2026; root:xnu-12377.81.4~5/RELEASE_ARM64_T8122 arm64

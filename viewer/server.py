@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VIEWER_DIR = REPO_ROOT / "viewer"
-DEFAULT_REPLAYS_DIR = REPO_ROOT / "results" / "phase8" / "replays"
+DEFAULT_REPLAYS_DIR = REPO_ROOT / "results" / "demo_replays"
 ACTIVE_REPLAYS_DIR = DEFAULT_REPLAYS_DIR
 
 class ReplayRequestHandler(SimpleHTTPRequestHandler):

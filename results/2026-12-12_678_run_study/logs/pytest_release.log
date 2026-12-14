@@ -1,0 +1,43 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.13.9, pytest-9.1.1, pluggy-1.5.0 -- /opt/miniconda3/bin/python3
+cachedir: .pytest_cache
+rootdir: <LOCAL_WORKSPACE>/GitHub
+plugins: anyio-4.14.1
+collecting ... collected 34 items
+
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_authoritative_cost_only PASSED [  2%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_exact_four_losses PASSED [  5%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_holm_and_return_cost PASSED [  8%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_manifest_after_serialization PASSED [ 11%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_real_cli_rejects_unknown_policy PASSED [ 14%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_reject_missing_duplicate_invalid PASSED [ 17%]
+../RouteBudgetLab_review_20261212/tests/test_corrected_experiments.py::ExperimentTests::test_telemetry_and_late_commit PASSED [ 20%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_head_on_edge_swap PASSED [ 23%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_illegal_diagonal_or_jump_move PASSED [ 26%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_post_parking_stay_at_goal_collision PASSED [ 29%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_vertex_collision PASSED [ 32%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_wall_obstacle PASSED [ 35%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_rejects_wrong_reported_cost PASSED [ 38%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_valid_plan_and_trailing_wait_arrival_cost PASSED [ 41%]
+../RouteBudgetLab_review_20261212/tests/test_independent_paths.py::TestIndependentPurePythonValidator::test_validates_checked_in_real_solver_fixture PASSED [ 44%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_1_valid_result_passes PASSED [ 47%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_2_invalid_result_fails PASSED [ 50%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_3_invalid_text_cannot_pass PASSED [ 52%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_4_missing_or_malformed_output_fails PASSED [ 55%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_5_validator_process_error_fails PASSED [ 58%]
+../RouteBudgetLab_review_20261212/tests/test_safe_validation.py::TestSafeValidationRegression::test_6_real_binary_integration_valid_and_invalid PASSED [ 61%]
+../RouteBudgetLab_review_20261212/tests/test_slice_modes.py::TestSliceModesAndDualValidation::test_clock_only_alias_sets_timer_mode PASSED [ 64%]
+../RouteBudgetLab_review_20261212/tests/test_slice_modes.py::TestSliceModesAndDualValidation::test_combined_mode_default PASSED [ 67%]
+../RouteBudgetLab_review_20261212/tests/test_slice_modes.py::TestSliceModesAndDualValidation::test_expansion_only_mode_disables_clock_slice_and_tracks_saves PASSED [ 70%]
+../RouteBudgetLab_review_20261212/tests/test_slice_modes.py::TestSliceModesAndDualValidation::test_invalid_slice_mode_rejected PASSED [ 73%]
+../RouteBudgetLab_review_20261212/tests/test_slice_modes.py::TestSliceModesAndDualValidation::test_timer_only_mode_disables_expansion_cap PASSED [ 76%]
+../RouteBudgetLab_review_20261212/tests/test_stop_aware_cli.py::TestStopAwareCLI::test_all_new_policies_dual_validate_and_emit_iar_telemetry PASSED [ 79%]
+../RouteBudgetLab_review_20261212/tests/test_stop_aware_cli.py::TestStopAwareCLI::test_balance_selectors_dual_validate PASSED [ 82%]
+../RouteBudgetLab_review_20261212/tests/test_stop_aware_cli.py::TestStopAwareCLI::test_event_trace_dump_and_live_deferrals PASSED [ 85%]
+../RouteBudgetLab_review_20261212/tests/test_viewer_and_replays.py::test_manifest_and_index PASSED [ 88%]
+../RouteBudgetLab_review_20261212/tests/test_viewer_and_replays.py::test_coordinate_conventions_and_maps PASSED [ 91%]
+../RouteBudgetLab_review_20261212/tests/test_viewer_and_replays.py::test_stay_at_goal_occupancy PASSED [ 94%]
+../RouteBudgetLab_review_20261212/tests/test_viewer_and_replays.py::test_metrics_match_manifest PASSED [ 97%]
+../RouteBudgetLab_review_20261212/tests/test_viewer_and_replays.py::test_empty_filter_and_malformed_handling PASSED [100%]
+
+============================== 34 passed in 7.94s ==============================

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# reproduce_evaluation.sh - Reproduce unseen-map opportunity audit, confirmation runs, and summary CSVs
+# reproduce_evaluation.sh - Recompute archived 678-run paper tables & verify protocol SHA-256.
+# Pass --full-figures [OUT_DIR] to also regenerate all 6 paper figures and full summary JSONs.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
-cmake -S . -B build/reconcile_release -DCMAKE_BUILD_TYPE=Release
-cmake --build build/reconcile_release --target rbl_profile_partial_acceptance rbl_validate -j4
+python3 scripts/recompute_headline_stats.py
 
-python3 scripts/ieee_access_opportunity_audit.py
-python3 scripts/ieee_access_confirmation_eval.py
-python3 scripts/ieee_access_analyze_and_plot.py
+if [[ "${1:-}" == "--full-figures" ]]; then
+  FIG_WORK="${2:-/tmp/rbl_reproduced_analysis}"
+  mkdir -p "${FIG_WORK}"
+  cp results/2026-12-12_678_run_study/VERIFIED_RESULTS.csv "${FIG_WORK}/"
+  python3 scripts/analyze_and_plot_supervisor.py "${FIG_WORK}"
+  echo "Regenerated full summaries & figures in: ${FIG_WORK}"
+fi

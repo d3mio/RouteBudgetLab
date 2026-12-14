@@ -36,3 +36,8 @@ lapack/reference
 .settings
 Makefile
 !ci/build.gitlab-ci.yml
+
+# RouteBudget Lab: prevent macOS case-insensitive ignore of required Eigen Core headers
+!Eigen/Core
+!Eigen/src/Core/
+!Eigen/src/Core/**

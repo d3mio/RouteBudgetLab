@@ -1,0 +1,182 @@
+{
+  "total_replays": 10,
+  "filters": {
+    "maps": [
+      "warehouse-10-20-10-2-1",
+      "warehouse-20-40-10-2-1"
+    ],
+    "scenarios": [
+      15,
+      16
+    ],
+    "agent_counts": [
+      100
+    ],
+    "budgets": [
+      1.0
+    ],
+    "methods": [
+      "DISCARD_NO_PA",
+      "REASON_BLIND_DEFER",
+      "RESUMPTION_NO_PA",
+      "STOP_AWARE_RESUME",
+      "UNINTERRUPTED_REPAIR"
+    ],
+    "protocols": [
+      "combined_5ms_500_k8_b1s",
+      "timer_0.5ms_k8_b1s"
+    ]
+  },
+  "replays": [
+    {
+      "run_id": "warehouse-10-20-10-2-1_s15_timer_0.5ms_DISCARD_NO_PA",
+      "replay_file": "warehouse-10-20-10-2-1_s15_timer_0.5ms_DISCARD_NO_PA.replay.json",
+      "map_name": "warehouse-10-20-10-2-1",
+      "scenario_id": 15,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "DISCARD_NO_PA",
+      "protocol": "timer_0.5ms_k8_b1s",
+      "final_cost": 9488,
+      "initial_cost": 9553,
+      "makespan": 193,
+      "solve_time_s": 0.999610417,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-10-20-10-2-1_s15_timer_0.5ms_RESUMPTION_NO_PA",
+      "replay_file": "warehouse-10-20-10-2-1_s15_timer_0.5ms_RESUMPTION_NO_PA.replay.json",
+      "map_name": "warehouse-10-20-10-2-1",
+      "scenario_id": 15,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "RESUMPTION_NO_PA",
+      "protocol": "timer_0.5ms_k8_b1s",
+      "final_cost": 8958,
+      "initial_cost": 9553,
+      "makespan": 193,
+      "solve_time_s": 0.999580042,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-10-20-10-2-1_s15_timer_0.5ms_REASON_BLIND_DEFER",
+      "replay_file": "warehouse-10-20-10-2-1_s15_timer_0.5ms_REASON_BLIND_DEFER.replay.json",
+      "map_name": "warehouse-10-20-10-2-1",
+      "scenario_id": 15,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "REASON_BLIND_DEFER",
+      "protocol": "timer_0.5ms_k8_b1s",
+      "final_cost": 8927,
+      "initial_cost": 9553,
+      "makespan": 193,
+      "solve_time_s": 1.001986541,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-10-20-10-2-1_s15_timer_0.5ms_STOP_AWARE_RESUME",
+      "replay_file": "warehouse-10-20-10-2-1_s15_timer_0.5ms_STOP_AWARE_RESUME.replay.json",
+      "map_name": "warehouse-10-20-10-2-1",
+      "scenario_id": 15,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "STOP_AWARE_RESUME",
+      "protocol": "timer_0.5ms_k8_b1s",
+      "final_cost": 8927,
+      "initial_cost": 9553,
+      "makespan": 193,
+      "solve_time_s": 0.999609459,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-10-20-10-2-1_s15_timer_0.5ms_UNINTERRUPTED_REPAIR",
+      "replay_file": "warehouse-10-20-10-2-1_s15_timer_0.5ms_UNINTERRUPTED_REPAIR.replay.json",
+      "map_name": "warehouse-10-20-10-2-1",
+      "scenario_id": 15,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "UNINTERRUPTED_REPAIR",
+      "protocol": "timer_0.5ms_k8_b1s",
+      "final_cost": 8671,
+      "initial_cost": 9553,
+      "makespan": 193,
+      "solve_time_s": 0.999596958,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-20-40-10-2-1_s16_combined_5ms_500_DISCARD_NO_PA",
+      "replay_file": "warehouse-20-40-10-2-1_s16_combined_5ms_500_DISCARD_NO_PA.replay.json",
+      "map_name": "warehouse-20-40-10-2-1",
+      "scenario_id": 16,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "DISCARD_NO_PA",
+      "protocol": "combined_5ms_500_k8_b1s",
+      "final_cost": 17866,
+      "initial_cost": 17866,
+      "makespan": 344,
+      "solve_time_s": 0.999586583,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-20-40-10-2-1_s16_combined_5ms_500_RESUMPTION_NO_PA",
+      "replay_file": "warehouse-20-40-10-2-1_s16_combined_5ms_500_RESUMPTION_NO_PA.replay.json",
+      "map_name": "warehouse-20-40-10-2-1",
+      "scenario_id": 16,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "RESUMPTION_NO_PA",
+      "protocol": "combined_5ms_500_k8_b1s",
+      "final_cost": 17555,
+      "initial_cost": 17866,
+      "makespan": 344,
+      "solve_time_s": 0.999925667,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-20-40-10-2-1_s16_combined_5ms_500_REASON_BLIND_DEFER",
+      "replay_file": "warehouse-20-40-10-2-1_s16_combined_5ms_500_REASON_BLIND_DEFER.replay.json",
+      "map_name": "warehouse-20-40-10-2-1",
+      "scenario_id": 16,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "REASON_BLIND_DEFER",
+      "protocol": "combined_5ms_500_k8_b1s",
+      "final_cost": 17551,
+      "initial_cost": 17866,
+      "makespan": 344,
+      "solve_time_s": 0.999739166,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-20-40-10-2-1_s16_combined_5ms_500_STOP_AWARE_RESUME",
+      "replay_file": "warehouse-20-40-10-2-1_s16_combined_5ms_500_STOP_AWARE_RESUME.replay.json",
+      "map_name": "warehouse-20-40-10-2-1",
+      "scenario_id": 16,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "STOP_AWARE_RESUME",
+      "protocol": "combined_5ms_500_k8_b1s",
+      "final_cost": 17529,
+      "initial_cost": 17866,
+      "makespan": 344,
+      "solve_time_s": 0.999547833,
+      "validation_status": "VALID"
+    },
+    {
+      "run_id": "warehouse-20-40-10-2-1_s16_combined_5ms_500_UNINTERRUPTED_REPAIR",
+      "replay_file": "warehouse-20-40-10-2-1_s16_combined_5ms_500_UNINTERRUPTED_REPAIR.replay.json",
+      "map_name": "warehouse-20-40-10-2-1",
+      "scenario_id": 16,
+      "agent_count": 100,
+      "budget_s": 1.0,
+      "method": "UNINTERRUPTED_REPAIR",
+      "protocol": "combined_5ms_500_k8_b1s",
+      "final_cost": 16653,
+      "initial_cost": 17866,
+      "makespan": 344,
+      "solve_time_s": 0.999730208,
+      "validation_status": "VALID"
+    }
+  ]
+}

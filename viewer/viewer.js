@@ -147,7 +147,7 @@
       // Fetch index from server API or relative path
       let resp = await fetch("/api/replays/index").catch(() => null);
       if (!resp || !resp.ok) {
-        resp = await fetch("../results/phase8/replays/replays_index.json");
+        resp = await fetch("../results/demo_replays/replays_index.json");
       }
       if (!resp.ok) throw new Error("Could not load replays index");
       state.catalog = await resp.json();
@@ -233,7 +233,7 @@
     try {
       let resp = await fetch(`/api/replays/${summary.replay_file}`).catch(() => null);
       if (!resp || !resp.ok) {
-        resp = await fetch(`../results/phase8/replays/${summary.replay_file}`);
+        resp = await fetch(`../results/demo_replays/${summary.replay_file}`);
       }
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
