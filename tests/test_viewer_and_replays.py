@@ -22,12 +22,12 @@ INDEX_PATH = REPLAYS_DIR / "replays_index.json"
 VERIFIED_CSV = REPO_ROOT / "results" / "2026-12-12_678_run_study" / "VERIFIED_RESULTS.csv"
 
 
-def _load_verified_by_sha():
-    by_sha = {}
+def _load_verified_by_sha_and_policy():
+    by_key = {}
     with VERIFIED_CSV.open("r", encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
-            by_sha[row["final_paths_sha256"]] = row
-    return by_sha
+            by_key[(row["final_paths_sha256"], row["policy"])] = row
+    return by_key
 
 
 def test_manifest_and_index():
@@ -156,7 +156,7 @@ def test_stay_at_goal_occupancy():
 
 
 def test_metrics_match_manifest():
-    by_sha = _load_verified_by_sha()
+    by_key = _load_verified_by_sha_and_policy()
     with INDEX_PATH.open("r", encoding="utf-8") as f:
         index_data = json.load(f)
 
@@ -164,9 +164,9 @@ def test_metrics_match_manifest():
         with (REPLAYS_DIR / r["replay_file"]).open("r", encoding="utf-8") as f:
             data = json.load(f)
 
-        sha = data["provenance"]["source_paths_sha256"]
-        assert sha in by_sha, f"Replay {r['run_id']} paths SHA-256 not found in VERIFIED_RESULTS.csv"
-        row = by_sha[sha]
+        key = (data["provenance"]["source_paths_sha256"], r["method"])
+        assert key in by_key, f"Replay {r['run_id']} (sha256, policy) not found in VERIFIED_RESULTS.csv"
+        row = by_key[key]
         assert int(row["cost_at_deadline"]) == r["final_cost"] == data["metrics"]["final_cost"]
         assert row["dual_valid"] == "True"
         assert row["map"] == r["map_name"]
